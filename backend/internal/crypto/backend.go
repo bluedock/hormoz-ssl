@@ -149,7 +149,7 @@ func deriveKey(secret string, salt []byte) []byte {
 	if salt == nil {
 		salt = []byte("hormoz-ssl-keyring-salt-v1")
 	}
-	return argon2.IDKey([]byte(secret), salt, 3, 64*1024, 2, 32)
+	return argon2.IDKey([]byte(secret), salt, 4, 256*1024, 1, 32)
 }
 
 // newGCM builds the AEAD of the software backend with the given salt.

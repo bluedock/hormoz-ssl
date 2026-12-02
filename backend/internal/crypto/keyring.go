@@ -51,7 +51,7 @@ func deriveKeyringKey(secret string, salt []byte) [32]byte {
 		salt = []byte("hormoz-ssl-keyring-salt-v1")
 	}
 	var key [32]byte
-	copy(key[:], argon2.IDKey([]byte(secret), salt, 3, 64*1024, 2, 32))
+	copy(key[:], argon2.IDKey([]byte(secret), salt, 4, 256*1024, 1, 32))
 	return key
 }
 

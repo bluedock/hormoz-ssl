@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -18,11 +20,41 @@ import (
 )
 
 const (
-	argonTime    = 3
-	argonMemory  = 64 * 1024
-	argonThreads = 2
+	argonTime    = 4
+	argonMemory  = 256 * 1024
+	argonThreads = 1
 	argonKeyLen  = 32
 )
+
+// argonParamsFromEnv returns the Argon2id parameters, honoring environment
+// overrides when set. Used by password hashing and key derivation.
+func argonParamsFromEnv() (time uint32, memory uint32, threads uint8, keyLen uint32) {
+	time = argonTime
+	memory = argonMemory
+	threads = argonThreads
+	keyLen = argonKeyLen
+	if v := os.Getenv("HORMOZ_ARGON2_TIME"); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+			time = uint32(n)
+		}
+	}
+	if v := os.Getenv("HORMOZ_ARGON2_MEMORY"); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+			memory = uint32(n * 1024) // MB to KB
+		}
+	}
+	if v := os.Getenv("HORMOZ_ARGON2_THREADS"); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 8); err == nil {
+			threads = uint8(n)
+		}
+	}
+	if v := os.Getenv("HORMOZ_ARGON2_KEYLEN"); v != "" {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+			keyLen = uint32(n)
+		}
+	}
+	return
+}
 
 var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
@@ -127,9 +159,10 @@ func HashPassword(password string, policy PasswordPolicy) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	time, memory, threads, keyLen := argonParamsFromEnv()
+	key := argon2.IDKey([]byte(password), salt, time, memory, threads, keyLen)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
-		argonMemory, argonTime, argonThreads,
+		memory, time, threads,
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(key)), nil
 }
