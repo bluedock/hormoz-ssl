@@ -1,0 +1,122 @@
+{
+	# Global options
+	admin off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+# The routes of the platform. Both site blocks import them, so the hostname
+# and the address serve the same content.
+(common) {
+	# ACME HTTP-01 challenge tokens for the CA's own hostname.
+	@acme_challenge path /.well-known/acme-challenge/*
+	handle @acme_challenge {
+		reverse_proxy step-ca:9000
+	}
+
+	# ACME directory and endpoints for external ACME clients (certbot,
+	# acme.sh, Caddy, and the script of the onboarding).
+	#
+	# The requests go to the proxy of the platform, because the authority
+	# answers on an address that only the internal network reaches, and
+	# because the proxy rewrites the addresses of the directory to the
+	# public one.
+	handle /acme/* {
+		reverse_proxy api:8080
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle /openapi.yaml {
+		reverse_proxy api:8080
+	}
+
+	# Prometheus metrics
+	handle /metrics {
+		reverse_proxy api:8080
+	}
+
+	handle /docs {
+		reverse_proxy api:8080
+	}
+
+	# Dashboard
+	handle {
+		reverse_proxy frontend:80
+	}
+
+	log {
+		output stdout
+		format json
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+}
+
+# The Hormoz SSL dashboard and management API.
+#
+# The public hostname must resolve to this proxy. In a private deployment the
+# operator either points DNS at it or adds a hosts entry on the clients.
+#
+# The proxy terminates TLS with a certificate that the Hormoz SSL CA issued
+# for its own hostname. The certificate and its key are mounted from
+# deployment/caddy/certs/, and the script scripts/issue-proxy-cert.sh renews
+# them. The chain that the CA issued is appended to the certificate, so a
+# client that trusts the Root CA can verify the connection.
+{$HORMOZ_DOMAIN:ca.hormoz-ssl.local} {
+	tls /etc/caddy/certs/{$HORMOZ_DOMAIN:ca.hormoz-ssl.local}.crt \
+	    /etc/caddy/certs/{$HORMOZ_DOMAIN:ca.hormoz-ssl.local}.key {
+		# Only TLS 1.3 is served. TLS 1.2 and everything below it are
+		# refused.
+		#
+		# The hybrid post-quantum group is offered first, so a client that
+		# knows it gets a key exchange that stays safe against a future
+		# quantum adversary. The classical group stays as the fallback for
+		# the clients that do not know it yet.
+		protocols tls1.3
+		curves x25519mlkem768 x25519
+	}
+
+	import common
+}
+
+# The proxy also answers on its own address, so a client that reaches it by
+# the address gets a certificate that matches, instead of a warning.
+{$HORMOZ_PUBLIC_IP:109.70.74.40} {
+	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.crt \
+	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.key {
+		protocols tls1.3
+		curves x25519mlkem768 x25519
+	}
+
+	import common
+}
+
+# The catch-all block.
+#
+# A browser that reaches the proxy by its address sends no server name
+# indication, so without this block the handshake fails with an internal
+# error. The certificate of the address is served, which the CA issued with
+# the address as a subject alternative name.
+:443 {
+	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.crt \
+	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.key {
+		protocols tls1.3
+		curves x25519mlkem768 x25519
+	}
+
+	import common
+}

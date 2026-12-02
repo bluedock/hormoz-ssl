@@ -1,0 +1,37 @@
+groups:
+  - name: hormoz-ssl
+    rules:
+      - alert: HormozCertificateAuthorityDown
+        expr: hormoz_ca_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Hormoz SSL certificate authority is not reachable"
+          description: "The API cannot reach step-ca. No certificate can be issued or revoked."
+
+      - alert: HormozApiDown
+        expr: up{job="hormoz-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Hormoz SSL API is down"
+          description: "The management API has not been scraped for two minutes."
+
+      - alert: HormozCertificatesExpiringSoon
+        expr: hormoz_certificates_expiring_soon > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificates are inside the renewal window"
+          description: "{{ $value }} certificate(s) expire within 30 days. Check the renewal engine."
+
+      - alert: HormozManyRevocations
+        expr: increase(hormoz_revocations_30d[1h]) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "An unusual number of revocations"
+          description: "More than ten certificates were revoked in the last hour."

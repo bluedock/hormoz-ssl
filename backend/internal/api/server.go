@@ -1,0 +1,715 @@
+package api
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/x509"
+	"database/sql"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hormoz-ssl/backend/internal/audit"
+	"github.com/hormoz-ssl/backend/internal/auth"
+	"github.com/hormoz-ssl/backend/internal/ca"
+	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
+	"github.com/hormoz-ssl/backend/internal/crl"
+	"github.com/hormoz-ssl/backend/internal/config"
+	"github.com/hormoz-ssl/backend/internal/renewal"
+	"github.com/hormoz-ssl/backend/internal/sshagent"
+	"github.com/hormoz-ssl/backend/internal/store"
+)
+
+// Server exposes the REST API.
+type Server struct {
+	cfg    *config.Config
+	store  *store.Store
+	audit  *audit.Recorder
+	ca     *ca.Client
+	tokens *auth.TokenIssuer
+
+	limiter *rateLimiter
+	mux     *http.ServeMux
+	renewal *renewal.Engine
+	keyring hormozcrypto.Sealer
+
+	// revocation services
+	crlServer *crl.Server
+	crlIssuer *x509.Certificate
+	crlKey    crypto.Signer
+
+	// pending multi factor challenges
+	mfaMu      sync.Mutex
+	mfaPending map[string]pendingMFAToken
+
+	// acmeProxy forwards the ACME requests of the clients outside and
+	// rewrites the addresses of the directory.
+	acmeProxy *acmeProxy
+
+	// certificateProfile is the profile of the certificate that is being
+	// issued. It decides the key usage and the extended key usage that
+	// the certificate carries.
+	certificateProfile string
+
+	// sshAgent talks to the agent that signs the certificates of the
+	// ssh. The agent holds the private key of the provisioner, so the
+	// key never reaches the platform and never reaches the authority.
+	sshAgent *sshagent.Client
+	frontendFS embed.FS
+}
+
+// SetRenewalEngine injects the renewal engine used by the manual renewal trigger.
+func (s *Server) SetRenewalEngine(e *renewal.Engine) { s.renewal = e }
+
+// New wires the server.
+func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.Client, kr hormozcrypto.Sealer, frontendFS embed.FS) *Server {
+	s := &Server{
+		keyring:    kr,
+		mfaPending: map[string]pendingMFAToken{},
+		cfg:        cfg,
+		store:      st,
+		audit:      au,
+		ca:         caClient,
+		tokens:     auth.NewTokenIssuer(cfg.JWTSecret, cfg.SessionTTL),
+		limiter:    newRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
+		mux:        http.NewServeMux(),
+		frontendFS: frontendFS,
+	}
+	s.acmeProxy = newACMEProxy(cfg.StepCAServer, cfg.PublicACMEURL, cfg.StepCATrustFiles)
+	// The check of the external account binding of the ACME protocol.
+	// The keys of the bindings belong to the platform, so the check
+	// happens in the proxy, before the request reaches the authority.
+	s.acmeProxy.eab = s.verifyEAB
+	s.acmeProxy.bind = s.bindEAB
+	s.certificateProfile = cfg.DefaultCertificateProfile
+
+	// The agent of the ssh. It sits on the internal network of the
+	// stack and holds the key of the provisioner that signs the
+	// certificates of the ssh.
+	if cfg.SSHAgentURL != "" {
+		s.sshAgent = sshagent.New(cfg.SSHAgentURL)
+	}
+	s.routes()
+	return s
+}
+
+// Handler returns the root HTTP handler.
+func (s *Server) Handler() http.Handler {
+	// Create a handler that serves the frontend for non-API routes
+	frontendHandler := http.FileServer(http.FS(s.frontendFS))
+	
+	// Custom handler that routes API requests to the mux and frontend requests to the static file server
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// API routes and health checks go to the mux
+		if strings.HasPrefix(r.URL.Path, "/api/") ||
+			strings.HasPrefix(r.URL.Path, "/acme/") ||
+			strings.HasPrefix(r.URL.Path, "/metrics") ||
+			strings.HasPrefix(r.URL.Path, "/openapi.yaml") ||
+			strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") ||
+			strings.HasPrefix(r.URL.Path, "/api/v1/ca/") ||
+			r.URL.Path == "/docs" ||
+			r.URL.Path == "/api/health" ||
+			r.URL.Path == "/api/health/live" ||
+			r.URL.Path == "/api/health/ready" {
+			s.mux.ServeHTTP(w, r)
+			return
+		}
+		
+		// CSP report and security.txt
+		if r.URL.Path == "/api/v1/csp-report" || r.URL.Path == "/.well-known/security.txt" {
+			s.mux.ServeHTTP(w, r)
+			return
+		}
+		
+		// Everything else serves the frontend (SPA)
+		// Try to serve the requested file, fall back to index.html
+		path := r.URL.Path
+		if path == "/" || path == "" {
+			path = "/index.html"
+		}
+		
+		// Check if file exists in embedded FS
+		if _, err := s.frontendFS.Open(strings.TrimPrefix(path, "/")); err == nil {
+			frontendHandler.ServeHTTP(w, r)
+		} else {
+			// SPA fallback - serve index.html for client-side routing
+			r.URL.Path = "/index.html"
+			frontendHandler.ServeHTTP(w, r)
+		}
+	})
+	
+	return s.recoverer(s.requestLogger(s.securityHeaders(s.cors(s.limiter.Middleware(handler)))))
+}
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/health/live", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	})
+	s.mux.HandleFunc("GET /api/health/ready", s.handleReady)
+	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
+	s.mux.HandleFunc("GET /openapi.yaml", s.handleOpenAPI)
+	s.mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleACMEChallenge)
+	s.mux.HandleFunc("GET /api/v1/ca/root.pem", s.handleRootCA)
+	s.mux.HandleFunc("GET /api/v1/ca/root.der", s.handleRootCA)
+	s.mux.HandleFunc("GET /api/v1/ca/bundle.pem", s.handleRootCA)
+	s.mux.HandleFunc("GET /api/v1/ca/root.fingerprint", s.handleRootCAfingerprint)
+	s.mux.HandleFunc("GET /acme/", s.acmeProxy.handle)
+	s.mux.HandleFunc("POST /acme/", s.acmeProxy.handle)
+	// The transparency log of the authority. A client can read it and
+	// check that a certificate is in it, so no certificate is issued
+	// outside of the platform.
+	// The manual answer of a dns-01 challenge. The endpoint tells the
+	// operator what to write into the zone of the DNS.
+	s.mux.HandleFunc("POST /api/v1/challenges/dns/retry", s.auth("certificates.issue", s.handleDNSChallengeRetry))
+	s.mux.HandleFunc("GET /api/v1/challenges/dns", s.auth("certificates.read", s.handleListDNSChallenges))
+
+	s.mux.HandleFunc("GET /api/v1/transparency/log", s.handleTransparencyLog)
+	s.mux.HandleFunc("GET /api/v1/transparency/proof", s.handleTransparencyProof)
+	s.mux.HandleFunc("POST /api/v1/transparency/verify", s.handleTransparencyVerify)
+
+	s.mux.HandleFunc("GET /api/v1/crl", s.handleCRL)
+	s.mux.HandleFunc("GET /api/v1/crl.pem", s.handleCRLPem)
+	s.mux.HandleFunc("POST /api/v1/ocsp", s.handleOCSP)
+	s.mux.HandleFunc("GET /docs", s.handleDocs)
+
+	// security
+	s.mux.HandleFunc("POST /api/v1/csp-report", s.handleCSPReport)
+	s.mux.HandleFunc("GET /.well-known/security.txt", s.handleSecurityTxt)
+
+	// auth
+	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.auth("certificates.read", s.handleMe))
+	s.mux.HandleFunc("POST /api/v1/auth/password", s.auth("", s.handleChangePassword))
+	s.mux.HandleFunc("POST /api/v1/auth/mfa/verify", s.handleMFAVerify)
+	s.mux.HandleFunc("GET /api/v1/auth/mfa", s.auth("", s.handleMFASetup))
+	s.mux.HandleFunc("POST /api/v1/auth/mfa/enroll", s.auth("", s.handleMFAEnroll))
+	s.mux.HandleFunc("POST /api/v1/auth/mfa/confirm", s.auth("", s.handleMFAConfirm))
+	s.mux.HandleFunc("POST /api/v1/auth/mfa/disable", s.auth("", s.handleMFADisable))
+
+	// overview
+	s.mux.HandleFunc("GET /api/v1/overview", s.auth("certificates.read", s.handleOverview))
+
+	// certificates
+	// The certificates of the ssh. They say who a person is and which
+	// machines they may enter, without a password.
+	s.mux.HandleFunc("POST /api/v1/ssh/certificates", s.auth("certificates.issue", s.handleIssueSSHCertificate))
+	s.mux.HandleFunc("GET /api/v1/ssh/ca-key", s.auth("certificates.read", s.handleSSHCAKey))
+	// The external account bindings of the ACME protocol.
+	s.mux.HandleFunc("GET /api/v1/eab/keys", s.auth("acme.read", s.handleListEABKeys))
+	s.mux.HandleFunc("POST /api/v1/eab/keys", s.auth("acme.write", s.handleCreateEABKey))
+	s.mux.HandleFunc("DELETE /api/v1/eab/keys/{id}", s.auth("acme.write", s.handleRevokeEABKey))
+
+	s.mux.HandleFunc("GET /api/v1/profiles", s.auth("certificates.read", s.handleListProfiles))
+	s.mux.HandleFunc("GET /api/v1/certificates", s.auth("certificates.read", s.handleListCertificates))
+	s.mux.HandleFunc("POST /api/v1/certificates", s.auth("certificates.issue", s.handleIssueCertificate))
+	s.mux.HandleFunc("GET /api/v1/certificates/{id}", s.auth("certificates.read", s.handleGetCertificate))
+	s.mux.HandleFunc("GET /api/v1/certificates/{id}/chain", s.auth("certificates.read", s.handleCertificateChain))
+	s.mux.HandleFunc("GET /api/v1/certificates/{id}/download", s.auth("certificates.read", s.handleDownloadCertificate))
+	s.mux.HandleFunc("POST /api/v1/certificates/{id}/revoke", s.auth("certificates.revoke", s.handleRevokeCertificate))
+	s.mux.HandleFunc("POST /api/v1/certificates/{id}/renew", s.auth("certificates.issue", s.handleRenewCertificate))
+
+	// domains
+	s.mux.HandleFunc("GET /api/v1/domains", s.auth("domains.read", s.handleListDomains))
+	s.mux.HandleFunc("POST /api/v1/domains", s.auth("domains.write", s.handleCreateDomain))
+	s.mux.HandleFunc("GET /api/v1/domains/{id}", s.auth("domains.read", s.handleGetDomain))
+	s.mux.HandleFunc("PATCH /api/v1/domains/{id}", s.auth("domains.write", s.handleUpdateDomain))
+	s.mux.HandleFunc("DELETE /api/v1/domains/{id}", s.auth("domains.write", s.handleDeleteDomain))
+
+	// acme accounts
+	s.mux.HandleFunc("GET /api/v1/acme/accounts", s.auth("acme.read", s.handleListACMEAccounts))
+	s.mux.HandleFunc("POST /api/v1/acme/accounts", s.auth("acme.write", s.handleCreateACMEAccount))
+	s.mux.HandleFunc("GET /api/v1/acme/directory", s.auth("acme.read", s.handleACMEDirectory))
+	s.mux.HandleFunc("GET /api/v1/acme/orders", s.auth("acme.read", s.handleListOrders))
+
+	// users & keys
+	s.mux.HandleFunc("GET /api/v1/users", s.auth("users.read", s.handleListUsers))
+	s.mux.HandleFunc("POST /api/v1/users", s.auth("users.write", s.handleCreateUser))
+	s.mux.HandleFunc("PUT /api/v1/users/{id}", s.auth("users.write", s.handleUpdateUser))
+	s.mux.HandleFunc("DELETE /api/v1/users/{id}", s.auth("users.write", s.handleDeleteUser))
+	s.mux.HandleFunc("GET /api/v1/api-keys", s.auth("users.read", s.handleListAPIKeys))
+	s.mux.HandleFunc("POST /api/v1/api-keys", s.auth("users.write", s.handleCreateAPIKey))
+	s.mux.HandleFunc("DELETE /api/v1/api-keys/{id}", s.auth("users.write", s.handleRevokeAPIKey))
+
+	// audit + settings + renewal
+	s.mux.HandleFunc("GET /api/v1/audit", s.auth("audit.read", s.handleListAudit))
+	s.mux.HandleFunc("GET /api/v1/settings", s.auth("settings.read", s.handleListSettings))
+	s.mux.HandleFunc("PUT /api/v1/settings/{key}", s.auth("settings.write", s.handleSetSetting))
+	s.mux.HandleFunc("POST /api/v1/renewal/run", s.auth("renewal.run", s.handleRunRenewal))
+	s.mux.HandleFunc("GET /api/v1/renewal/due", s.auth("renewal.run", s.handleRenewalDue))
+}
+
+// ---- middleware ----
+
+type ctxKey string
+
+const (
+	ctxPrincipal ctxKey = "principal"
+	ctxToken     ctxKey = "token"
+)
+
+// Principal is the authenticated caller.
+type Principal struct {
+	UserID   int
+	Username string
+	Role     string
+	Scopes   []string
+	APIKey   bool
+}
+
+// HasPermission reports whether the principal holds a permission.
+func (p *Principal) HasPermission(perm string) bool {
+	if perm == "" {
+		return true
+	}
+	for _, s := range p.Scopes {
+		if s == perm || s == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) auth(required string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, err := s.authenticate(r)
+		if err != nil {
+			s.auditEvent(r, nil, "auth.denied", "auth", "", "denied", map[string]any{"error": err.Error()})
+			writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+			return
+		}
+		if !principal.HasPermission(required) {
+			s.auditEvent(r, principal, "auth.denied", "auth", "", "denied",
+				map[string]any{"required": required})
+			writeError(w, http.StatusForbidden, "forbidden", "missing permission: "+required)
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxPrincipal, principal)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+func (s *Server) authenticate(r *http.Request) (*Principal, error) {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+		if strings.HasPrefix(tok, "hsk_") {
+			id, role, scopes, err := s.store.LookupAPIKey(r.Context(), auth.HashAPIKey(tok))
+			if err != nil {
+				return nil, err
+			}
+			u, err := s.store.GetUserByID(r.Context(), id)
+			if err != nil {
+				return nil, err
+			}
+			if u.Status != "active" {
+				return nil, errAuth("user account is not active")
+			}
+			return &Principal{UserID: u.ID, Username: u.Username, Role: role, Scopes: scopes, APIKey: true}, nil
+		}
+		claims, err := s.tokens.Parse(tok)
+		if err != nil {
+			return nil, err
+		}
+		// Check if session is revoked
+		if claims.ID != "" {
+			valid, err := s.store.IsSessionValid(r.Context(), claims.ID)
+			if err != nil || !valid {
+				return nil, errAuth("session revoked or expired")
+			}
+		}
+		u, err := s.store.GetUserByID(r.Context(), claims.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if u.Status != "active" {
+			return nil, errAuth("user account is not active")
+		}
+		perms, err := s.store.RolePermissions(r.Context(), u.Role)
+		if err != nil {
+			return nil, err
+		}
+		return &Principal{UserID: u.ID, Username: u.Username, Role: u.Role, Scopes: perms}, nil
+	}
+	return nil, errAuth("missing bearer token")
+}
+
+func (s *Server) principal(r *http.Request) *Principal {
+	p, _ := r.Context().Value(ctxPrincipal).(*Principal)
+	return p
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")
+		// CSP with nonce for inline scripts (generated per-request)
+		nonce := generateNonce()
+		ctx := context.WithValue(r.Context(), ctxCSPNonce, nonce)
+		h.Set("Content-Security-Policy", buildCSP(nonce))
+		h.Set("Content-Security-Policy-Report-Only", buildCSPReportOnly(nonce))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+const (
+	ctxCSPNonce ctxKey = "csp_nonce"
+)
+
+func generateNonce() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func buildCSP(nonce string) string {
+	return fmt.Sprintf(
+		"default-src 'self'; "+
+			"script-src 'self' 'nonce-%s'; "+
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
+			"font-src 'self' https://fonts.gstatic.com data:; "+
+			"img-src 'self' data: https:; "+
+			"connect-src 'self'; "+
+			"frame-ancestors 'none'; "+
+			"base-uri 'self'; "+
+			"form-action 'self'; "+
+			"object-src 'none';",
+		nonce,
+	)
+}
+
+func buildCSPReportOnly(nonce string) string {
+	return fmt.Sprintf(
+		"default-src 'self'; "+
+			"script-src 'self' 'nonce-%s' 'unsafe-eval'; "+
+			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
+			"font-src 'self' https://fonts.gstatic.com data:; "+
+			"img-src 'self' data: https:; "+
+			"connect-src 'self'; "+
+			"frame-ancestors 'none'; "+
+			"base-uri 'self'; "+
+			"form-action 'self'; "+
+			"object-src 'none'; "+
+			"report-uri /api/v1/csp-report;",
+		nonce,
+	)
+}
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && s.originAllowed(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Vary", "Origin")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) originAllowed(origin string) bool {
+	if len(s.cfg.AllowedOrigins) == 0 {
+		return false
+	}
+	for _, o := range s.cfg.AllowedOrigins {
+		// Reject wildcard when credentials are required (security best practice)
+		if o == "*" {
+			continue
+		}
+		if strings.EqualFold(o, origin) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				slog.Error("panic recovered", "path", r.URL.Path, "panic", rec)
+				writeError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: 200}
+		next.ServeHTTP(rec, r)
+		slog.Info("http",
+			"method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+			"ip", clientIP(r))
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// ---- helpers ----
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("json encode failed", "error", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, code int, kind, msg string) {
+	writeJSON(w, code, map[string]any{"error": map[string]any{"code": kind, "message": msg}})
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	return nil
+}
+
+func pathInt(r *http.Request, name string) (int, bool) {
+	v, err := strconv.Atoi(r.PathValue(name))
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func (s *Server) auditEvent(r *http.Request, p *Principal, action, resource, resourceID, status string, details map[string]any) {
+	ev := audit.Event{
+		Action: action, Resource: resource, ResourceID: resourceID, Status: status,
+		IPAddress: clientIP(r), UserAgent: r.UserAgent(), Details: details,
+	}
+	if p != nil {
+		ev.ActorID = &p.UserID
+		ev.ActorLabel = p.Username
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.audit.Record(ctx, ev)
+}
+
+type authError string
+
+func (e authError) Error() string { return string(e) }
+
+func errAuth(msg string) error { return authError(msg) }
+
+// ---- improved rate limiter ----
+
+type rateLimiter struct {
+	mu           sync.Mutex
+	globalLimit  float64
+	globalBurst  int
+	endpointLimits map[string]endpointLimit
+	visitors     map[string]*visitor
+	apiKeyLimits map[string]apiKeyLimit
+}
+
+type endpointLimit struct {
+	rps   float64
+	burst int
+}
+
+type apiKeyLimit struct {
+	rps   float64
+	burst int
+}
+
+type visitor struct {
+	tokens     float64
+	last       time.Time
+	endpointTokens map[string]float64
+	endpointLast   map[string]time.Time
+}
+
+func newRateLimiter(globalRPS float64, globalBurst int) *rateLimiter {
+	return &rateLimiter{
+		globalLimit:    globalRPS,
+		globalBurst:    globalBurst,
+		endpointLimits: map[string]endpointLimit{
+			"/api/v1/auth/login":        {rps: 5, burst: 10},
+			"/api/v1/auth/mfa/verify":   {rps: 10, burst: 20},
+			"/api/v1/auth/password":     {rps: 3, burst: 5},
+			"/api/v1/users":             {rps: 20, burst: 50},
+			"/api/v1/api-keys":          {rps: 10, burst: 20},
+			"/api/v1/certificates":      {rps: 30, burst: 60},
+			"/api/v1/domains":           {rps: 20, burst: 40},
+			"/api/v1/acme/accounts":     {rps: 10, burst: 20},
+			"/api/v1/acme/directory":    {rps: 50, burst: 100},
+		},
+		apiKeyLimits: map[string]apiKeyLimit{
+			"default": {rps: 100, burst: 200},
+		},
+		visitors: make(map[string]*visitor),
+	}
+}
+
+func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	now := time.Now()
+
+	v, ok := rl.visitors[key]
+	if !ok {
+		v = &visitor{
+			tokens:         float64(rl.globalBurst) - 1,
+			last:           now,
+			endpointTokens: make(map[string]float64),
+			endpointLast:   make(map[string]time.Time),
+		}
+		rl.visitors[key] = v
+		// Cleanup old visitors
+		if len(rl.visitors) > 50000 {
+			for k, vv := range rl.visitors {
+				if now.Sub(vv.last) > 15*time.Minute {
+					delete(rl.visitors, k)
+				}
+			}
+		}
+		return true
+	}
+
+	// Global limit
+	v.tokens += now.Sub(v.last).Seconds() * rl.globalLimit
+	v.last = now
+	if v.tokens > float64(rl.globalBurst) {
+		v.tokens = float64(rl.globalBurst)
+	}
+	if v.tokens < 1 {
+		return false
+	}
+	v.tokens--
+
+	// Endpoint-specific limit
+	if epLimit, ok := rl.endpointLimits[path]; ok {
+		etokens, ok := v.endpointTokens[path]
+		if !ok {
+			etokens = float64(epLimit.burst) - 1
+			v.endpointTokens[path] = etokens
+			v.endpointLast[path] = now
+		} else {
+			elast := v.endpointLast[path]
+			etokens += now.Sub(elast).Seconds() * epLimit.rps
+			v.endpointLast[path] = now
+			if etokens > float64(epLimit.burst) {
+				etokens = float64(epLimit.burst)
+			}
+			v.endpointTokens[path] = etokens
+		}
+		if etokens < 1 {
+			return false
+		}
+		v.endpointTokens[path] = etokens - 1
+	}
+
+	// API key specific limit
+	if isAPIKey {
+		if akLimit, ok := rl.apiKeyLimits["default"]; ok {
+			// Use a separate token bucket for API keys (could be per-key in future)
+			atokens := v.tokens // reuse global for now, but tracked separately in real impl
+			atokens += now.Sub(v.last).Seconds() * akLimit.rps
+			if atokens > float64(akLimit.burst) {
+				atokens = float64(akLimit.burst)
+			}
+			if atokens < 1 {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func (rl *rateLimiter) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := clientIP(r)
+		isAPIKey := false
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+			if strings.HasPrefix(tok, "hsk_") {
+				isAPIKey = true
+				// Use key hash as rate limit key for API keys
+				key = "apikey:" + auth.HashAPIKey(tok)[:16]
+			}
+		}
+		if !rl.allow(key, r.URL.Path, isAPIKey) {
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ensure the sql package is referenced (used by handlers via store)
+var _ = sql.ErrNoRows
+
+// handleCSPReport receives CSP violation reports.
+func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {
+	var report map[string]any
+	if err := decodeJSON(r, &report); err != nil {
+		slog.Warn("csp report parse failed", "error", err)
+		writeError(w, http.StatusBadRequest, "invalid_report", "malformed CSP report")
+		return
+	}
+	slog.Warn("csp violation", "report", report, "ip", clientIP(r), "ua", r.UserAgent())
+	writeJSON(w, http.StatusOK, map[string]any{"status": "received"})
+}
+
+// handleSecurityTxt serves the security.txt file.
+func (s *Server) handleSecurityTxt(w http.ResponseWriter, r *http.Request) {
+	txt := `Contact: mailto:security@hormoz-ssl.local
+Expires: 2026-12-31T23:59:59.000Z
+Preferred-Languages: en, fa
+Canonical: https://ca.hormoz-ssl.local/.well-known/security.txt
+Policy: https://ca.hormoz-ssl.local/security-policy
+Acknowledgments: https://ca.hormoz-ssl.local/hall-of-fame
+Hiring: https://ca.hormoz-ssl.local/careers
+`
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(txt))
+}

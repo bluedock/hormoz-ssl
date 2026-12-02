@@ -1,0 +1,26 @@
+# Secrets and runtime state
+.env
+.env.*
+!.env.example
+.admin-credentials
+backups/
+*.enc
+*.pass
+ca/secrets/
+ca/offline-root/
+ca/step-ca/
+ca/public/
+ca/certs/
+ca/eab.key
+ca/revocation/intermediate_ca_key
+ca/ssh-sign/provisioner_key.pem
+deployment/caddy/certs/*.key
+.cache/
+node_modules/
+dist/
+bin/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+tsconfig.tsbuildinfo

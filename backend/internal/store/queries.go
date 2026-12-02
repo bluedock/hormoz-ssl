@@ -1,0 +1,791 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ErrNotFound is returned when a row does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ---- users / roles ----
+
+// RolePermissions returns the permission list for a role.
+func (s *Store) RolePermissions(ctx context.Context, roleName string) ([]string, error) {
+	var raw []byte
+	err := s.DB.QueryRowContext(ctx, `SELECT permissions::text FROM roles WHERE name = $1`, roleName).Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	var perms []string
+	if err := json.Unmarshal(raw, &perms); err != nil {
+		return nil, err
+	}
+	return perms, nil
+}
+
+// GetUserByUsername loads a user plus role name.
+func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, string, error) {
+	var u User
+	var role string
+	var hash string
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT u.id, u.username, COALESCE(u.email,''), u.role_id, u.status, u.mfa_enabled,
+		       u.failed_logins, u.locked_until, u.last_login_at, u.created_at, r.name, u.password_hash
+		FROM users u JOIN roles r ON r.id = u.role_id
+		WHERE u.username = $1`, username).
+		Scan(&u.ID, &u.Username, &u.Email, &u.RoleID, &u.Status, &u.MFAEnabled,
+			&u.FailedLogins, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &role, &hash)
+	if err == sql.ErrNoRows {
+		return nil, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	u.Role = role
+	return &u, hash, nil
+}
+
+// GetUserByID loads a user.
+func (s *Store) GetUserByID(ctx context.Context, id int) (*User, error) {
+	var u User
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT u.id, u.username, COALESCE(u.email,''), u.role_id, u.status, u.mfa_enabled,
+		       u.failed_logins, u.locked_until, u.last_login_at, u.created_at, r.name
+		FROM users u JOIN roles r ON r.id = u.role_id
+		WHERE u.id = $1`, id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.RoleID, &u.Status, &u.MFAEnabled,
+			&u.FailedLogins, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.Role)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	return &u, err
+}
+
+// ListUsers returns all users ordered by id.
+func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT u.id, u.username, COALESCE(u.email,''), u.role_id, u.status, u.mfa_enabled,
+		       u.failed_logins, u.locked_until, u.last_login_at, u.created_at, r.name
+		FROM users u JOIN roles r ON r.id = u.role_id ORDER BY u.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.RoleID, &u.Status, &u.MFAEnabled,
+			&u.FailedLogins, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &u.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// CreateUser inserts a user.
+func (s *Store) CreateUser(ctx context.Context, username, email, hash string, roleName string) (*User, error) {
+	var u User
+	err := s.DB.QueryRowContext(ctx, `
+		INSERT INTO users (username, email, password_hash, role_id)
+		SELECT $1, $2, $3, r.id FROM roles r WHERE r.name = $4
+		RETURNING id, username, COALESCE(email,''), role_id, status, created_at`,
+		username, NullString(email), hash, roleName).
+		Scan(&u.ID, &u.Username, &u.Email, &u.RoleID, &u.Status, &u.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.Role = roleName
+	return &u, nil
+}
+
+// UpdateUser applies the mutable user fields.
+func (s *Store) UpdateUser(ctx context.Context, id int, email, status, roleName string, passwordHash string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE users u SET
+			email = COALESCE(NULLIF($2,''), u.email),
+			status = COALESCE(NULLIF($3,''), u.status),
+			role_id = COALESCE((SELECT id FROM roles WHERE name = $4), u.role_id),
+			password_hash = COALESCE(NULLIF($5,''), u.password_hash),
+			updated_at = now()
+		WHERE u.id = $1`, id, email, status, roleName, passwordHash)
+	return err
+}
+
+// DeleteUser removes a user.
+func (s *Store) DeleteUser(ctx context.Context, id int) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, id)
+	return err
+}
+
+// RecordLoginFailure increments the failure counter and locks the account when needed.
+func (s *Store) RecordLoginFailure(ctx context.Context, id int, maxTries int, window time.Duration) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE users SET failed_logins = failed_logins + 1,
+			locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + CAST($3 AS interval) ELSE locked_until END,
+			updated_at = now()
+		WHERE id = $1`, id, maxTries, window.String())
+	return err
+}
+
+// RecordLoginSuccess resets the counters.
+func (s *Store) RecordLoginSuccess(ctx context.Context, id int) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now(), updated_at = now()
+		WHERE id = $1`, id)
+	return err
+}
+
+// RevokeAllUserSessions revokes all active sessions for a user.
+func (s *Store) RevokeAllUserSessions(ctx context.Context, userID int) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+	return err
+}
+
+// IsSessionValid checks if a session ID is valid and not revoked.
+func (s *Store) IsSessionValid(ctx context.Context, sessionID string) (bool, error) {
+	var exists bool
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM sessions 
+			WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()
+		)`, sessionID).Scan(&exists)
+	return exists, err
+}
+
+// CountActiveSessions returns the number of active sessions for a user.
+func (s *Store) CountActiveSessions(ctx context.Context, userID int) (int, error) {
+	var count int
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT count(*) FROM sessions 
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()`, userID).Scan(&count)
+	return count, err
+}
+
+// RevokeOldestSession revokes the oldest active session for a user.
+func (s *Store) RevokeOldestSession(ctx context.Context, userID int) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now() 
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+		ORDER BY created_at ASC LIMIT 1`, userID)
+	return err
+}
+
+// CreateSession creates a new session record.
+func (s *Store) CreateSession(ctx context.Context, sessionID string, userID int, ip, ua string, expiresAt time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO sessions (id, user_id, ip_address, user_agent, expires_at)
+		VALUES ($1, $2, $3, $4, $5)`, sessionID, userID, ip, ua, expiresAt)
+	return err
+}
+
+// ---- api keys ----
+
+// StoreAPIKey persists an API key hash.
+func (s *Store) StoreAPIKey(ctx context.Context, userID int, name, hash, prefix string, scopes []string, expires *time.Time) error {
+	sc, _ := json.Marshal(scopes)
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO api_keys (user_id, name, key_hash, prefix, scopes, expires_at)
+		VALUES ($1,$2,$3,$4,$5,$6)`, userID, name, hash, prefix, sc, expires)
+	return err
+}
+
+// LookupAPIKey resolves an API key hash to its owner and scopes.
+func (s *Store) LookupAPIKey(ctx context.Context, hash string) (int, string, []string, error) {
+	var userID int
+	var role string
+	var scopesRaw []byte
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT k.user_id, r.name, k.scopes::text
+		FROM api_keys k JOIN users u ON u.id = k.user_id JOIN roles r ON r.id = u.role_id
+		WHERE k.key_hash = $1 AND k.revoked_at IS NULL
+		  AND (k.expires_at IS NULL OR k.expires_at > now())`, hash).
+		Scan(&userID, &role, &scopesRaw)
+	if err == sql.ErrNoRows {
+		return 0, "", nil, ErrNotFound
+	}
+	if err != nil {
+		return 0, "", nil, err
+	}
+	var scopes []string
+	_ = json.Unmarshal(scopesRaw, &scopes)
+	return userID, role, scopes, nil
+}
+
+// ListAPIKeys returns the keys of a user (never the secret).
+func (s *Store) ListAPIKeys(ctx context.Context, userID int) ([]map[string]any, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, name, prefix, scopes::text, last_used_at, expires_at, revoked_at, created_at
+		FROM api_keys WHERE user_id = $1 ORDER BY id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id int
+		var name, prefix, scopesRaw string
+		var lastUsed, expires, revoked, created sql.NullTime
+		if err := rows.Scan(&id, &name, &prefix, &scopesRaw, &lastUsed, &expires, &revoked, &created); err != nil {
+			return nil, err
+		}
+		var scopes []string
+		_ = json.Unmarshal([]byte(scopesRaw), &scopes)
+		out = append(out, map[string]any{
+			"id": id, "name": name, "prefix": prefix, "scopes": scopes,
+			"last_used_at": lastUsed, "expires_at": expires, "revoked_at": revoked, "created_at": created,
+		})
+	}
+	return out, rows.Err()
+}
+
+// RevokeAPIKey marks a key as revoked.
+func (s *Store) RevokeAPIKey(ctx context.Context, id, userID int) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2`, id, userID)
+	return err
+}
+
+// TouchAPIKey records usage.
+func (s *Store) TouchAPIKey(ctx context.Context, id int) {
+	_, _ = s.DB.ExecContext(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, id)
+}
+
+// ---- domains ----
+
+// CreateDomain inserts a domain.
+func (s *Store) CreateDomain(ctx context.Context, name, verification, provider string, autoRenew bool, renewBefore int, notes string) (*Domain, error) {
+	var d Domain
+	err := s.DB.QueryRowContext(ctx, `
+		INSERT INTO domains (name, verification, dns_provider, auto_renew, renew_before_days, notes)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		RETURNING id, name, status, verification, dns_provider, auto_renew, renew_before_days, notes, created_at, updated_at`,
+		name, verification, NullString(provider), autoRenew, renewBefore, notes).
+		Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &d.dnsProviderNull, &d.AutoRenew,
+			&d.RenewBeforeDays, &d.Notes, &d.CreatedAt, &d.UpdatedAt)
+	d.DNSProvider = d.dnsProviderNull.String
+	return &d, err
+}
+
+// GetDomain loads a domain by name.
+func (s *Store) GetDomain(ctx context.Context, name string) (*Domain, error) {
+	var d Domain
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT d.id, d.name, d.status, d.verification, d.dns_provider, d.auto_renew,
+		       d.renew_before_days, d.notes, d.created_at, d.updated_at,
+		       (SELECT count(*) FROM certificates c WHERE c.domain_id = d.id)
+		FROM domains d WHERE d.name = $1`, name).
+		Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &d.dnsProviderNull, &d.AutoRenew,
+			&d.RenewBeforeDays, &d.Notes, &d.CreatedAt, &d.UpdatedAt, &d.CertificateCount)
+	d.DNSProvider = d.dnsProviderNull.String
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	return &d, err
+}
+
+// ListDomains returns all domains.
+func (s *Store) ListDomains(ctx context.Context) ([]Domain, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT d.id, d.name, d.status, d.verification, d.dns_provider, d.auto_renew,
+		       d.renew_before_days, d.notes, d.created_at, d.updated_at,
+		       (SELECT count(*) FROM certificates c WHERE c.domain_id = d.id)
+		FROM domains d ORDER BY d.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Domain{}
+	for rows.Next() {
+		var d Domain
+		if err := rows.Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &d.dnsProviderNull, &d.AutoRenew,
+			&d.RenewBeforeDays, &d.Notes, &d.CreatedAt, &d.UpdatedAt, &d.CertificateCount); err != nil {
+			return nil, err
+		}
+		d.DNSProvider = d.dnsProviderNull.String
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// UpdateDomain changes the mutable domain fields.
+func (s *Store) UpdateDomain(ctx context.Context, id int, status, verification, provider string, autoRenew *bool, renewBefore *int, notes string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE domains SET
+			status = COALESCE(NULLIF($2,''), status),
+			verification = COALESCE(NULLIF($3,''), verification),
+			dns_provider = COALESCE(NULLIF($4,''), dns_provider),
+			auto_renew = COALESCE($5, auto_renew),
+			renew_before_days = COALESCE($6, renew_before_days),
+			notes = CASE WHEN $7 = '' THEN notes ELSE $7 END,
+			verified_at = CASE WHEN $3 IN ('http01','dns01','tls-alpn01','manual') AND verified_at IS NULL THEN now() ELSE verified_at END,
+			updated_at = now()
+		WHERE id = $1`, id, status, verification, provider, autoRenew, renewBefore, notes)
+	return err
+}
+
+// DeleteDomain removes a domain.
+func (s *Store) DeleteDomain(ctx context.Context, id int) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM domains WHERE id = $1`, id)
+	return err
+}
+
+// ---- acme accounts ----
+
+// CreateACMEAccount stores an ACME account.
+func (s *Store) CreateACMEAccount(ctx context.Context, email, accountURL, caID string, jwk map[string]any, ownerID *int) (*ACMEAccount, error) {
+	j, _ := json.Marshal(jwk)
+	var a ACMEAccount
+	err := s.DB.QueryRowContext(ctx, `
+		INSERT INTO acme_accounts (email, account_url, ca_id, jwk, owner_id)
+		VALUES ($1,$2,$3,$4,$5)
+		RETURNING id, email, account_url, ca_id, status, created_at`,
+		email, accountURL, caID, j, ownerID).
+		Scan(&a.ID, &a.Email, &a.AccountURL, &a.CAID, &a.Status, &a.CreatedAt)
+	return &a, err
+}
+
+// GetACMEAccount loads an account with its JWK.
+func (s *Store) GetACMEAccount(ctx context.Context, id int) (*ACMEAccount, map[string]any, error) {
+	var a ACMEAccount
+	var raw []byte
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, email, account_url, ca_id, jwk::text, status, owner_id, created_at, last_used_at
+		FROM acme_accounts WHERE id = $1`, id).
+		Scan(&a.ID, &a.Email, &a.AccountURL, &a.CAID, &raw, &a.Status, &a.OwnerID, &a.CreatedAt, &a.LastUsedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	jwk := map[string]any{}
+	_ = json.Unmarshal(raw, &jwk)
+	return &a, jwk, nil
+}
+
+// ListACMEAccounts returns all accounts.
+func (s *Store) ListACMEAccounts(ctx context.Context) ([]ACMEAccount, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, email, account_url, ca_id, status, owner_id, created_at, last_used_at
+		FROM acme_accounts ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ACMEAccount{}
+	for rows.Next() {
+		var a ACMEAccount
+		if err := rows.Scan(&a.ID, &a.Email, &a.AccountURL, &a.CAID, &a.Status, &a.OwnerID, &a.CreatedAt, &a.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// UpdateACMEAccountStatus changes the account status.
+func (s *Store) UpdateACMEAccountStatus(ctx context.Context, id int, status string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE acme_accounts SET status = $2 WHERE id = $1`, id, status)
+	return err
+}
+
+// TouchACMEAccount records usage.
+func (s *Store) TouchACMEAccount(ctx context.Context, id int) {
+	_, _ = s.DB.ExecContext(ctx, `UPDATE acme_accounts SET last_used_at = now() WHERE id = $1`, id)
+}
+
+// ---- certificates ----
+
+// SaveCertificate inserts or updates an issued certificate.
+func (s *Store) SaveCertificate(ctx context.Context, c *Certificate) (*Certificate, error) {
+	sans, _ := json.Marshal(c.SANs)
+	var out Certificate
+	var sansRaw []byte
+	var revocationReason sql.NullString
+	err := s.DB.QueryRowContext(ctx, `
+		INSERT INTO certificates (serial_number, serial_hex, common_name, sans, certificate_pem, chain_pem,
+		    issuer, subject, not_before, not_after, key_algorithm, signature_algorithm, fingerprint_sha256,
+		    source, domain_id, acme_account_id, acme_order_id, status, auto_renew, signed_pem)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+		ON CONFLICT (serial_number) DO UPDATE SET
+		    certificate_pem = EXCLUDED.certificate_pem, chain_pem = EXCLUDED.chain_pem,
+		    signed_pem = EXCLUDED.signed_pem,
+		    status = EXCLUDED.status, updated_at = now()
+		RETURNING id, serial_number, serial_hex, common_name, sans::text, certificate_pem, chain_pem,
+		    issuer, subject, not_before, not_after, key_algorithm, signature_algorithm,
+		    fingerprint_sha256, source, domain_id, acme_account_id, acme_order_id, status,
+		    auto_renew, renewal_deadline, revoked_at, revocation_reason, created_at, updated_at,
+		    signed_pem`,
+		c.SerialNumber, c.SerialHex, c.CommonName, sans, c.CertificatePEM, c.ChainPEM,
+		c.Issuer, c.Subject, c.NotBefore, c.NotAfter, c.KeyAlgorithm, c.SignatureAlgorithm,
+		c.FingerprintSHA256, c.Source, c.DomainID, c.ACMEAccountID, c.ACMEOrderID, c.Status, c.AutoRenew,
+		c.SignedPEM).
+		Scan(&out.ID, &out.SerialNumber, &out.SerialHex, &out.CommonName, &sansRaw, &out.CertificatePEM,
+			&out.ChainPEM, &out.Issuer, &out.Subject, &out.NotBefore, &out.NotAfter, &out.KeyAlgorithm,
+			&out.SignatureAlgorithm, &out.FingerprintSHA256, &out.Source, &out.DomainID,
+			&out.ACMEAccountID, &out.ACMEOrderID, &out.Status, &out.AutoRenew, &out.RenewalDeadline,
+			&out.RevokedAt, &revocationReason, &out.CreatedAt, &out.UpdatedAt, &out.SignedPEM)
+	if err != nil {
+		return nil, err
+	}
+	out.RevocationReason = revocationReason.String
+	_ = json.Unmarshal(sansRaw, &out.SANs)
+	out.ExpiresInDays = int(time.Until(out.NotAfter).Hours() / 24)
+	// The certificate that the platform signed again with the online
+	// Intermediate CA is the one that is served. It carries the basic
+	// constraints and the key usage a server certificate needs.
+	if out.SignedPEM != "" {
+		out.CertificatePEM = out.SignedPEM
+	}
+	return &out, nil
+}
+
+// GetCertificate loads a certificate by id.
+func (s *Store) GetCertificate(ctx context.Context, id int) (*Certificate, error) {
+	var c Certificate
+	var sansRaw []byte
+	var revocationReason sql.NullString
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, serial_number, serial_hex, common_name, sans::text, certificate_pem, chain_pem,
+		       issuer, subject, not_before, not_after, key_algorithm, signature_algorithm,
+		       fingerprint_sha256, source, domain_id, acme_account_id, acme_order_id, status,
+		       auto_renew, renewal_deadline, revoked_at, revocation_reason, created_at, updated_at
+		FROM certificates WHERE id = $1`, id).
+		Scan(&c.ID, &c.SerialNumber, &c.SerialHex, &c.CommonName, &sansRaw, &c.CertificatePEM, &c.ChainPEM,
+			&c.Issuer, &c.Subject, &c.NotBefore, &c.NotAfter, &c.KeyAlgorithm, &c.SignatureAlgorithm,
+			&c.FingerprintSHA256, &c.Source, &c.DomainID, &c.ACMEAccountID, &c.ACMEOrderID, &c.Status,
+			&c.AutoRenew, &c.RenewalDeadline, &c.RevokedAt, &revocationReason, &c.CreatedAt, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.RevocationReason = revocationReason.String
+	_ = json.Unmarshal(sansRaw, &c.SANs)
+	c.ExpiresInDays = int(time.Until(c.NotAfter).Hours() / 24)
+	return &c, nil
+}
+
+// ListCertificates returns certificates matching the filters.
+func (s *Store) ListCertificates(ctx context.Context, status, domain, search string, limit, offset int) ([]Certificate, int, error) {
+	where := []string{}
+	args := []any{}
+	if status != "" {
+		where = append(where, fmt.Sprintf("c.status = $%d", len(args)+1))
+		args = append(args, status)
+	}
+	if domain != "" {
+		where = append(where, fmt.Sprintf("(c.common_name = $%d OR c.sans::text LIKE $%d)", len(args)+1, len(args)+2))
+		args = append(args, domain, "%"+domain+"%")
+	}
+	if search != "" {
+		where = append(where, fmt.Sprintf("(c.common_name ILIKE $%d OR c.sans::text ILIKE $%d)", len(args)+1, len(args)+2))
+		args = append(args, "%"+search+"%", "%"+search+"%")
+	}
+	q := `SELECT c.id, c.serial_number, c.serial_hex, c.common_name, c.sans::text, c.issuer, c.subject,
+	             c.not_before, c.not_after, c.key_algorithm, c.signature_algorithm, c.fingerprint_sha256,
+	             c.source, c.domain_id, c.acme_account_id, c.status, c.auto_renew, c.renewal_deadline,
+	             c.revoked_at, c.revocation_reason, c.created_at, c.updated_at
+	      FROM certificates c`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	var total int
+	countQ := `SELECT count(*) FROM certificates c`
+	if len(where) > 0 {
+		countQ += " WHERE " + strings.Join(where, " AND ")
+	}
+	if err := s.DB.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	// limit and offset are clamped integers, so they are inlined to keep the
+	// statement free of trailing positional parameters.
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	q += fmt.Sprintf(" ORDER BY c.id DESC LIMIT %d OFFSET %d", limit, offset)
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []Certificate{}
+	for rows.Next() {
+		var c Certificate
+		var sansRaw []byte
+		var revocationReason sql.NullString
+		if err := rows.Scan(&c.ID, &c.SerialNumber, &c.SerialHex, &c.CommonName, &sansRaw, &c.Issuer,
+			&c.Subject, &c.NotBefore, &c.NotAfter, &c.KeyAlgorithm, &c.SignatureAlgorithm,
+			&c.FingerprintSHA256, &c.Source, &c.DomainID, &c.ACMEAccountID, &c.Status, &c.AutoRenew,
+			&c.RenewalDeadline, &c.RevokedAt, &revocationReason, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		c.RevocationReason = revocationReason.String
+		_ = json.Unmarshal(sansRaw, &c.SANs)
+		c.ExpiresInDays = int(time.Until(c.NotAfter).Hours() / 24)
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+// RevokeCertificate marks a certificate revoked and records the revocation.
+func (s *Store) RevokeCertificate(ctx context.Context, id, userID int, reason int, reasonText, source string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var serial string
+	if err := tx.QueryRowContext(ctx, `SELECT serial_number FROM certificates WHERE id = $1 FOR UPDATE`, id).Scan(&serial); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE certificates SET status = 'revoked', revoked_at = now(), revocation_reason = $2, updated_at = now()
+		WHERE id = $1`, id, reasonText); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO revocations (certificate_id, serial_number, reason, reason_text, revoked_by, source)
+		VALUES ($1,$2,$3,$4,$5,$6)`, id, serial, reason, reasonText, NullInt(userID), source); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// NullInt converts -1 to SQL NULL.
+func NullInt(i int) any {
+	if i <= 0 {
+		return nil
+	}
+	return i
+}
+
+// ---- acme orders / authorizations / challenges ----
+
+// SaveOrder stores an ACME order.
+func (s *Store) SaveOrder(ctx context.Context, orderURL string, accountID *int, status string, identifiers []string) (*ACMEOrder, error) {
+	ids, _ := json.Marshal(identifiers)
+	var o ACMEOrder
+	var orderIDsRaw []byte
+	err := s.DB.QueryRowContext(ctx, `
+		INSERT INTO acme_orders (order_url, account_id, status, identifiers)
+		VALUES ($1,$2,$3,$4)
+		ON CONFLICT (order_url) DO UPDATE SET status = EXCLUDED.status, identifiers = EXCLUDED.identifiers
+		RETURNING id, order_url, account_id, status, identifiers::text, created_at`,
+		orderURL, accountID, status, ids).
+		Scan(&o.ID, &o.OrderURL, &o.AccountID, &o.Status, &orderIDsRaw, &o.CreatedAt)
+	_ = json.Unmarshal(orderIDsRaw, &o.Identifiers)
+	return &o, err
+}
+
+// ListOrders returns recent ACME orders.
+func (s *Store) ListOrders(ctx context.Context, limit int) ([]ACMEOrder, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, order_url, account_id, status, identifiers::text, created_at
+		FROM acme_orders ORDER BY id DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ACMEOrder{}
+	for rows.Next() {
+		var o ACMEOrder
+		var ids []byte
+		if err := rows.Scan(&o.ID, &o.OrderURL, &o.AccountID, &o.Status, &ids, &o.CreatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(ids, &o.Identifiers)
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// SaveChallenge stores an ACME challenge.
+func (s *Store) SaveChallenge(ctx context.Context, challengeURL string, authzID *int, ctype, status, token, keyAuth string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO acme_challenges (challenge_url, authz_id, type, status, token, key_authorization)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (challenge_url) DO UPDATE SET status = EXCLUDED.status, token = EXCLUDED.token,
+		    key_authorization = EXCLUDED.key_authorization`,
+		challengeURL, authzID, ctype, status, NullString(token), NullString(keyAuth))
+	return err
+}
+
+// ListChallenges returns the challenges of an order.
+func (s *Store) ListChallenges(ctx context.Context, orderID int) ([]ACMEChallenge, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT ch.id, ch.challenge_url, ch.type, ch.status, ch.token, ch.validated_at
+		FROM acme_challenges ch
+		JOIN acme_authorizations a ON a.id = ch.authz_id
+		JOIN acme_orders o ON o.id = a.order_id
+		WHERE o.id = $1 ORDER BY ch.id`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ACMEChallenge{}
+	for rows.Next() {
+		var c ACMEChallenge
+		if err := rows.Scan(&c.ID, &c.ChallengeURL, &c.Type, &c.Status, &c.Token, &c.ValidatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ---- settings ----
+
+// GetSetting reads a system setting.
+func (s *Store) GetSetting(ctx context.Context, key string) (json.RawMessage, error) {
+	var raw []byte
+	err := s.DB.QueryRowContext(ctx, `SELECT value::text FROM system_config WHERE key = $1`, key).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	return raw, err
+}
+
+// SetSetting writes a system setting.
+func (s *Store) SetSetting(ctx context.Context, key string, value any, userID *int) error {
+	j, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `
+		INSERT INTO system_config (key, value, updated_by) VALUES ($1,$2,$3)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+		key, j, userID)
+	return err
+}
+
+// ListSettings returns all settings.
+func (s *Store) ListSettings(ctx context.Context) ([]SystemSetting, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, value::text, updated_at FROM system_config ORDER BY key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SystemSetting{}
+	for rows.Next() {
+		var s SystemSetting
+		var raw []byte
+		if err := rows.Scan(&s.Key, &raw, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		s.Value = raw
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// ---- stats ----
+
+// Stats aggregates dashboard counters.
+func (s *Store) Stats(ctx context.Context, soonDays int) (*Stats, error) {
+	var st Stats
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT
+		  (SELECT count(*) FROM certificates),
+		  (SELECT count(*) FROM certificates WHERE status = 'active' AND not_after > now()),
+		  (SELECT count(*) FROM certificates WHERE status = 'active' AND not_after > now() AND not_after < now() + ($1 || ' days')::interval),
+		  (SELECT count(*) FROM certificates WHERE status = 'expired' OR (status = 'active' AND not_after <= now())),
+		  (SELECT count(*) FROM certificates WHERE status = 'revoked'),
+		  (SELECT count(*) FROM domains),
+		  (SELECT count(*) FROM domains WHERE status = 'active'),
+		  (SELECT count(*) FROM acme_accounts),
+		  (SELECT count(*) FROM users),
+		  (SELECT count(*) FROM revocations WHERE revoked_at > now() - interval '30 days')`,
+		soonDays).
+		Scan(&st.TotalCertificates, &st.ActiveCertificates, &st.ExpiringSoon, &st.ExpiredCertificates,
+			&st.RevokedCertificates, &st.TotalDomains, &st.ActiveDomains, &st.ACMEAccounts,
+			&st.Users, &st.Revocations30d)
+	if err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// DueForRenewal returns certificates whose renewal window has opened.
+func (s *Store) DueForRenewal(ctx context.Context) ([]Certificate, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, serial_number, common_name, sans::text, issuer, subject, not_before, not_after,
+		       certificate_pem, chain_pem, domain_id, acme_account_id, status, auto_renew
+		FROM certificates
+		WHERE auto_renew = true AND status = 'active'
+		  AND not_after < now() + interval '30 days'
+		ORDER BY not_after ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Certificate{}
+	for rows.Next() {
+		var c Certificate
+		var sansRaw []byte
+		if err := rows.Scan(&c.ID, &c.SerialNumber, &c.CommonName, &sansRaw, &c.Issuer, &c.Subject,
+			&c.NotBefore, &c.NotAfter, &c.CertificatePEM, &c.ChainPEM, &c.DomainID,
+			&c.ACMEAccountID, &c.Status, &c.AutoRenew); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(sansRaw, &c.SANs)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// GetOriginalCertificatePEM loads the certificate that the CA issued,
+// without the substitution that the store applies when it serves a
+// certificate. The CA only accepts this one for a revocation, because it
+// compares the raw bytes.
+func (s *Store) GetOriginalCertificatePEM(ctx context.Context, id int64) (string, error) {
+	var pemText string
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT certificate_pem FROM certificates WHERE id = $1`, id).Scan(&pemText)
+	if err != nil {
+		return "", err
+	}
+	return pemText, nil
+}
+
+// GetDomainByID loads a domain by its identifier.
+func (s *Store) GetDomainByID(ctx context.Context, id int) (*Domain, error) {
+	var d Domain
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT d.id, d.name, d.status, d.verification, d.dns_provider, d.auto_renew,
+		       d.renew_before_days, d.notes, d.created_at, d.updated_at,
+		       (SELECT count(*) FROM certificates c WHERE c.domain_id = d.id)
+		FROM domains d WHERE d.id = $1`, id).
+		Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &d.DNSProvider, &d.AutoRenew,
+			&d.RenewBeforeDays, &d.Notes, &d.CreatedAt, &d.UpdatedAt, &d.CertificateCount)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// AuthorizationIDByURL returns the identifier of an authorization, found
+// by its address.
+func (s *Store) AuthorizationIDByURL(ctx context.Context, url string) (int, error) {
+	var id int
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT id FROM acme_authorizations WHERE authorization_url = $1`, url).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
+}

@@ -1,0 +1,175 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/hormoz-ssl/backend/internal/auth"
+	"github.com/hormoz-ssl/backend/internal/mfa"
+	"github.com/hormoz-ssl/backend/internal/store"
+)
+
+// authVerify checks a password against a stored hash.
+func authVerify(password, hash string) (bool, error) {
+	return auth.VerifyPassword(password, hash)
+}
+
+// handleMFAEnroll starts the enrolment of a time-based one-time password.
+//
+// The secret is returned once, together with the otpauth:// URI that the
+// authenticator app scans. It is only stored when the user confirms it with
+// a valid code.
+func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
+	p := s.principal(r)
+	secret, err := mfa.GenerateSecret()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate a TOTP secret")
+		return
+	}
+	sealed, err := s.keyring.SealAndWrap([]byte(secret))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not protect the TOTP secret")
+		return
+	}
+	// The secret is kept in the pending column until it is confirmed.
+	if err := s.store.SetPendingTOTP(r.Context(), p.UserID, sealed); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the TOTP secret")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret": string(secret),
+		"uri":    mfa.ProvisioningURI(secret, p.Username, "Hormoz SSL"),
+		"issuer": "Hormoz SSL",
+		"account": p.Username,
+		"digits": mfa.Digits,
+		"period": mfa.Period,
+	})
+}
+
+// handleMFAConfirm confirms the enrolment with the first valid code.
+func (s *Server) handleMFAConfirm(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	p := s.principal(r)
+	sealed, err := s.store.GetPendingTOTP(r.Context(), p.UserID)
+	if err != nil || sealed == "" {
+		writeError(w, http.StatusBadRequest, "no_pending_enrolment",
+			"start the enrolment before confirming it")
+		return
+	}
+	plain, err := s.keyring.OpenAndUnwrap(sealed)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not read the TOTP secret")
+		return
+	}
+	if err := mfa.Verify(mfa.Secret(plain), req.Code, time.Now()); err != nil {
+		s.auditEvent(r, p, "user.mfa_confirm", "user", "", "failure", nil)
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+		return
+	}
+	if err := s.store.EnableTOTP(r.Context(), p.UserID, sealed); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not enable the second factor")
+		return
+	}
+	s.auditEvent(r, p, "user.mfa_enable", "user", "", "success", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "enabled", "mfa_enabled": true})
+}
+
+// handleMFADisable turns the second factor off after a password check.
+func (s *Server) handleMFADisable(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	p := s.principal(r)
+	u, hash, err := s.store.GetUserByUsername(r.Context(), p.Username)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
+		return
+	}
+	ok, _ := authVerify(req.Password, hash)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
+		return
+	}
+	secret, err := s.store.GetTOTP(r.Context(), u.ID)
+	if err != nil || secret == "" {
+		writeError(w, http.StatusBadRequest, "mfa_not_enabled", "the second factor is not enabled")
+		return
+	}
+	plain, err := s.keyring.OpenAndUnwrap(secret)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not read the TOTP secret")
+		return
+	}
+	if err := mfa.Verify(mfa.Secret(plain), req.Code, time.Now()); err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+		return
+	}
+	if err := s.store.DisableTOTP(r.Context(), u.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not disable the second factor")
+		return
+	}
+	// Revoke all sessions when MFA is disabled (security: MFA change = revoke sessions)
+	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
+		slog.Warn("failed to revoke sessions after MFA disable", "user_id", u.ID, "error", err)
+	}
+	s.auditEvent(r, p, "user.mfa_disable", "user", "", "success", map[string]any{"sessions_revoked": true})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "disabled", "mfa_enabled": false, "message": "MFA disabled, all sessions revoked"})
+}
+
+// handleMFASetup builds a one-time setup URL for the authenticator app.
+func (s *Server) handleMFASetup(w http.ResponseWriter, r *http.Request) {
+	p := s.principal(r)
+	u, err := s.store.GetUserByID(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mfa_enabled": u.MFAEnabled,
+		"issuer":      "Hormoz SSL",
+		"account":     u.Username,
+	})
+}
+
+// mfaRequired reports whether the login flow must ask for a code.
+func (s *Server) mfaRequired(r *http.Request, userID int) bool {
+	u, err := s.store.GetUserByID(r.Context(), userID)
+	if err != nil {
+		return false
+	}
+	return u.MFAEnabled
+}
+
+// totpForUser returns the decrypted TOTP secret of a user.
+func (s *Server) totpForUser(r *http.Request, userID int) (string, error) {
+	sealed, err := s.store.GetTOTP(r.Context(), userID)
+	if err != nil || sealed == "" {
+		return "", store.ErrNotFound
+	}
+	plain, err := s.keyring.OpenAndUnwrap(sealed)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+// intFromString is a small helper for the query parameters.
+func intFromString(v string, def int) int {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
+}

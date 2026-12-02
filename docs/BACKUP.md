@@ -1,0 +1,134 @@
+# Backup
+
+## What is backed up
+
+| Item | Where | How |
+|---|---|---|
+| The management database | PostgreSQL | `pg_dump --format=custom` |
+| The online CA material | `ca/step-ca/` | copied, then encrypted |
+| The offline Root CA material | `ca/offline-root/` | copied, then encrypted |
+| The public certificates | `ca/public/` | copied, then encrypted |
+| The deployment configuration | `docker-compose.yml`, `.env` | copied, then encrypted |
+
+## Create a backup
+
+```bash
+cd /root/hormoz-ssl
+bash scripts/backup.sh
+```
+
+The output:
+
+```
+==> collecting the database dump
+==> collecting the CA material
+==> collecting the deployment configuration
+==> using the passphrase from /root/hormoz-ssl/backups/backup.pass
+==> encrypting
+
+backup written: /root/hormoz-ssl/backups/hormoz-ssl-20261129T122847Z.tar.gz.enc
+sha256:         bc1c5d94508bfe37a13ae63af7dfbc425ad315f59f15f7b87498f074b04ad184
+size:           3.7M
+```
+
+The archive is encrypted with AES-256-CBC and PBKDF2 (600 000 iterations). The
+passphrase is read from `BACKUP_PASSPHRASE` when it is set, otherwise from
+`backups/backup.pass` (created once, mode `0600`).
+
+## Verify the archive
+
+```bash
+cd /root/hormoz-ssl/backups
+sha256sum -c hormoz-ssl-*.enc.sha256
+```
+
+## Restore
+
+Always rehearse the restore into a scratch database first:
+
+```bash
+cd /root/hormoz-ssl
+bash scripts/restore.sh backups/hormoz-ssl-20261129T122847Z.tar.gz.enc hormoz_ssl_restore_test
+```
+
+```
+==> decrypting backups/hormoz-ssl-20261129T122847Z.tar.gz.enc
+==> unpacking
+==> creating the scratch database hormoz_ssl_restore_test
+==> restoring the database dump into hormoz_ssl_restore_test
+==> verifying the restored data
+
+restore verified
+  database: hormoz_ssl_restore_test
+  tables:   15
+  certificates: 286
+  users:    6
+```
+
+Drop the scratch database when the rehearsal is done:
+
+```bash
+docker compose exec postgres psql -U hormoz -d postgres \
+  -c 'DROP DATABASE "hormoz_ssl_restore_test";'
+```
+
+## Restoring the live deployment
+
+```bash
+cd /root/hormoz-ssl
+docker compose down
+
+# decrypt the archive into a directory
+mkdir -p /tmp/hz-restore
+BACKUP_PASSPHRASE="$(cat backups/backup.pass)" \
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+  -in backups/hormoz-ssl-<stamp>.tar.gz.enc \
+  -out /tmp/hz-restore/archive.tar.gz
+
+tar -C /tmp/hz-restore -xzf /tmp/hz-restore/archive.tar.gz
+
+# restore the CA material
+cp -a /tmp/hz-restore/ca/step-ca/. ca/step-ca/
+cp -a /tmp/hz-restore/ca/offline-root/. ca/offline-root/
+chown -R 1000:1000 ca/step-ca
+
+# restore the database
+cat /tmp/hz-restore/database.dump | \
+  docker compose up -d postgres && \
+  sleep 10 && \
+  docker compose exec -T postgres pg_restore -U hormoz -d hormoz_ssl --clean --no-owner
+
+docker compose up -d
+```
+
+## Rotation and retention
+
+The backup script does not delete old archives. A simple retention policy:
+
+```bash
+cd /root/hormoz-ssl
+find backups -name 'hormoz-ssl-*.enc' -mtime +30 -delete
+find backups -name 'hormoz-ssl-*.enc.sha256' -mtime +30 -delete
+```
+
+Run it daily from cron:
+
+```cron
+15 3 * * * cd /root/hormoz-ssl && bash scripts/backup.sh >> /var/log/hormoz-backup.log 2>&1
+30 4 * * * cd /root/hormoz-ssl && find backups -name 'hormoz-ssl-*.enc*' -mtime +30 -delete
+```
+
+Keep the offline Root CA backup **off the server**. The Root CA key must not
+sit next to the deployment it signs for.
+
+## Restoring the Root CA
+
+The Root CA is only needed to create a new Intermediate. To replace a
+compromised Intermediate:
+
+1. generate a new Intermediate on the offline host with
+   `ca/init-intermediate.sh`;
+2. copy the new online material into `ca/step-ca/`;
+3. restart step-ca;
+4. the old Intermediate's certificates stop validating against the new chain,
+   so every certificate that must survive has to be re-issued.

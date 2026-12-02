@@ -1,0 +1,15 @@
+# A small image that probes the PKCS#11 token, used by the operational test
+# script.
+FROM golang:1.24-alpine AS build
+RUN apk add --no-cache build-base
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=1 go build -o /out/hz-probe ./cmd/hz-probe
+
+FROM alpine:3.20
+RUN apk add --no-cache opensc softhsm
+COPY --from=build /out/hz-probe /usr/local/bin/hz-probe
+ENV SOFTHSM2_HOME=/var/lib/softhsm
+ENTRYPOINT ["/usr/local/bin/hz-probe"]

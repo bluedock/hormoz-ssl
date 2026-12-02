@@ -1,0 +1,425 @@
+name: hormoz-ssl
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    # PostgreSQL needs these capabilities to initialise its data directory.
+    # Everything else is dropped.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hormoz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-hormoz_ssl}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - hormoz-data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hormoz} -d ${POSTGRES_DB:-hormoz_ssl}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  step-ca:
+    image: smallstep/step-ca:0.30.2
+    restart: always
+    # Runs as the unprivileged uid 1000 that the image ships with.
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      STEPPATH: /home/step
+    volumes:
+      - ./ca/step-ca:/home/step
+    networks:
+      - hormoz-app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --no-check-certificate https://127.0.0.1:9000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+      - /var/lib/hormoz:size=64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      step-ca:
+        condition: service_healthy
+      ssh-agent:
+        condition: service_started
+    environment:
+      HORMOZ_PUBLIC_ACME_URL: ${HORMOZ_PUBLIC_ACME_URL:-https://109.70.74.40:9443}
+      # The warnings about the certificates that end soon. When no server
+      # of mail is configured, the messages go to the log of the service.
+      HORMOZ_SMTP_HOST: ${HORMOZ_SMTP_HOST:-}
+      HORMOZ_SMTP_PORT: ${HORMOZ_SMTP_PORT:-587}
+      HORMOZ_SMTP_USERNAME: ${HORMOZ_SMTP_USERNAME:-}
+      HORMOZ_SMTP_PASSWORD: ${HORMOZ_SMTP_PASSWORD:-}
+      HORMOZ_SMTP_FROM: ${HORMOZ_SMTP_FROM:-}
+      HORMOZ_SMTP_STARTTLS: ${HORMOZ_SMTP_STARTTLS:-true}
+      HORMOZ_NOTIFY_TO: ${HORMOZ_NOTIFY_TO:-}
+      HORMOZ_HTTP_ADDR: ":8080"
+      HORMOZ_PUBLIC_URL: ${HORMOZ_PUBLIC_URL:-https://ca.hormoz-ssl.local}
+      HORMOZ_DATABASE_URL: postgres://${POSTGRES_USER:-hormoz}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-hormoz_ssl}?sslmode=disable
+      HORMOZ_STEP_CA_URL: https://step-ca:9000
+      HORMOZ_STEP_CA_NAME: ${HORMOZ_STEP_CA_NAME:-acme}
+      # The agent of the ssh signs the certificates of the ssh. It holds the
+      # key of the provisioner, so the platform never holds it.
+      HORMOZ_SSH_AGENT_URL: http://ssh-agent:9100
+      HORMOZ_STEP_CA_ROOT_CA: /etc/hormoz/ca/root_ca.crt
+      HORMOZ_STEP_CA_TRUST_FILES: /etc/hormoz/ca/root_ca.crt,/etc/hormoz/ca/intermediate_ca.crt
+      HORMOZ_JWT_SECRET: ${HORMOZ_JWT_SECRET:?HORMOZ_JWT_SECRET is required}
+      HORMOZ_KEYRING_SECRET: ${HORMOZ_KEYRING_SECRET:?HORMOZ_KEYRING_SECRET is required}
+      HORMOZ_BOOTSTRAP_ADMIN_USER: ${HORMOZ_BOOTSTRAP_ADMIN_USER:-admin}
+      HORMOZ_BOOTSTRAP_ADMIN_EMAIL: ${HORMOZ_BOOTSTRAP_ADMIN_EMAIL:-admin@hormoz-ssl.local}
+      HORMOZ_BOOTSTRAP_ADMIN_PASSWORD: ${HORMOZ_BOOTSTRAP_ADMIN_PASSWORD:?HORMOZ_BOOTSTRAP_ADMIN_PASSWORD is required}
+      HORMOZ_ALLOWED_ORIGINS: ${HORMOZ_ALLOWED_ORIGINS:-https://ca.hormoz-ssl.local}
+      HORMOZ_RATE_LIMIT_RPS: ${HORMOZ_RATE_LIMIT_RPS:-20}
+      HORMOZ_RATE_LIMIT_BURST: ${HORMOZ_RATE_LIMIT_BURST:-60}
+      HORMOZ_RENEWAL_ENABLED: "true"
+      HORMOZ_RENEWAL_INTERVAL: ${HORMOZ_RENEWAL_INTERVAL:-15m}
+      HORMOZ_CERT_DURATION: ${HORMOZ_CERT_DURATION:-2160h}
+      HORMOZ_RENEW_BEFORE: ${HORMOZ_RENEW_BEFORE:-720h}
+      HORMOZ_ALLOW_WILDCARDS: ${HORMOZ_ALLOW_WILDCARDS:-true}
+      HORMOZ_ALLOW_IP_ADDRESSES: ${HORMOZ_ALLOW_IP_ADDRESSES:-true}
+      HORMOZ_CRL_ENABLED: ${HORMOZ_CRL_ENABLED:-true}
+      HORMOZ_CRL_REFRESH: ${HORMOZ_CRL_REFRESH:-5m}
+      HORMOZ_OCSP_ENABLED: ${HORMOZ_OCSP_ENABLED:-true}
+      HORMOZ_OCSP_ISSUER_CERT: /etc/hormoz/ca-revocation/intermediate_ca.crt
+      HORMOZ_OCSP_ISSUER_KEY: /etc/hormoz/ca-revocation/intermediate_ca_key
+      HORMOZ_OCSP_ISSUER_KEY_PASS: ${HORMOZ_OCSP_ISSUER_KEY_PASS:-}
+      HORMOZ_KEYRING_BACKEND: ${HORMOZ_KEYRING_BACKEND:-software}
+      HORMOZ_PKCS11_MODULE: ${HORMOZ_PKCS11_MODULE:-/usr/lib/softhsm/libsofthsm2.so}
+      HORMOZ_PKCS11_SLOT: ${HORMOZ_PKCS11_SLOT:-0}
+      HORMOZ_PKCS11_KEY_LABEL: ${HORMOZ_PKCS11_KEY_LABEL:-hormoz-ssl-keyring}
+      HORMOZ_PKCS11_PIN: ${HORMOZ_PKCS11_PIN:-}
+      SOFTHSM2_HOME: /var/lib/softhsm
+    volumes:
+      - ./ca/public:/etc/hormoz/ca:ro
+      # The revocation services sign with the online Intermediate CA. The key
+      # is only mounted here, never into the challenge responder or the web
+      # server, and the directory is not writable.
+      - ./ca/revocation:/etc/hormoz/ca-revocation:ro
+      # The PKCS#11 token. In a hardware deployment this volume is replaced by
+      # the path of the hardware module.
+      - pkcs11-token:/var/lib/softhsm
+    networks:
+      - hormoz-app
+      - hormoz-data
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/hormoz-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+
+  ssh-agent:
+    # The agent of the ssh signs the certificates of the ssh.
+    #
+    # The agent holds the private key of the provisioner that signs the
+    # certificates. The key never reaches the authority, which only keeps the
+    # public part of it, and it never reaches the platform, which asks the
+    # agent over the internal network of the stack.
+    build:
+      context: .
+      dockerfile: deployment/ssh-agent/Dockerfile
+    image: hormoz-ssl-ssh-agent:local
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=4m
+    depends_on:
+      step-ca:
+        condition: service_healthy
+    command:
+      - -addr=:9100
+      - -ca-url=https://step-ca:9000
+      - -provisioner=ssh-sign
+      - -key-file=/home/ssh-sign/provisioner_key.pem
+      - -jwk-file=/home/ssh-sign/provisioner_jwk.json
+    volumes:
+      # The key of the provisioner that signs the certificates of the ssh.
+      # The directory is read only and belongs to the user of the authority.
+      - ./ca/ssh-sign:/home/ssh-sign:ro
+    networks:
+      - hormoz-app
+      - hormoz-data
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+
+  challenge-responder:
+    build:
+      context: ./deployment/challenge-responder
+      dockerfile: Dockerfile
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      API_BASE: http://api:8080
+      PORT: "80"
+      WEBROOT: /challenge
+      STATE_FILE: /state/challenges.json
+    volumes:
+      - challenge-webroot:/challenge
+      - challenge-state:/state
+    ports:
+      - "80:80"
+    networks:
+      hormoz-app:
+        aliases:
+          - ${HORMOZ_TEST_DOMAIN:-acme-test.local}
+          # The hostname of the proxy itself, so the CA can validate a
+          # certificate for it over HTTP-01.
+          - ${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}
+          # The address of the proxy, so a certificate that carries the
+          # address as a subject alternative name can be validated too.
+          - ${HORMOZ_PUBLIC_IP:-109.70.74.40}
+          # The domain that the integration suite uses. Without the alias
+          # the CA cannot validate it, and the renewal of those
+          # certificates would fail.
+          - ${HORMOZ_TEST_DOMAIN_2:-api-test.hormoz-ssl.local}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/healthz 2>/dev/null; [ $? -le 1 ] || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: ${HORMOZ_API_BASE:-/api/v1}
+    restart: always
+    # nginx needs CHOWN to prepare its cache directories at start-up.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /var/cache/nginx:size=16m
+      - /var/run:size=4m
+      - /tmp:size=16m
+    depends_on:
+      - api
+    networks:
+      - hormoz-app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  caddy:
+    # The image is built from the source with Go 1.24, so the proxy can
+    # offer the hybrid post-quantum group X25519MLKEM768.
+    build:
+      context: ./deployment/caddy
+      dockerfile: Dockerfile
+    image: hormoz-ssl-caddy:local
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - api
+      - frontend
+    environment:
+      HORMOZ_DOMAIN: ${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}
+    volumes:
+      - ./deployment/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificate that the Hormoz SSL CA issued for the proxy.
+      - ./deployment/caddy/certs:/etc/caddy/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - caddy-acme:/var/lib/caddy/acme
+    ports:
+      - "${HORMOZ_HTTP_PORT:-8080}:80"
+      - "${HORMOZ_HTTPS_PORT:-9443}:443"
+    networks:
+      - hormoz-app
+      - hormoz-edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://127.0.0.1:443/api/health/live || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - hormoz-metrics
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    restart: always
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      prometheus:
+        condition: service_started
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    networks:
+      - hormoz-metrics
+      - hormoz-app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  postgres-data:
+  challenge-webroot:
+  challenge-state:
+  pkcs11-token:
+  caddy-data:
+  caddy-config:
+  caddy-acme:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  hormoz-data:
+    internal: true
+  hormoz-app:
+    internal: true
+  hormoz-edge:
+  hormoz-metrics:
+    internal: true

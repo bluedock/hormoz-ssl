@@ -1,0 +1,9 @@
+{
+ "use": "sig",
+ "kty": "EC",
+ "kid": "ssh-9102a32bd50460b4",
+ "crv": "P-256",
+ "alg": "ES256",
+ "x": "c_qvy7zLMqMMU5ptzED9veFzyPFlDqzKgCkO6ANy7IA",
+ "y": "cUszUGiuMr3u6C_FD4yQtqmpeKzvtqiDVcOYqP1WAc8"
+}

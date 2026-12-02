@@ -1,0 +1,201 @@
+const BASE = (import.meta.env.VITE_API_BASE as string) || "/api/v1";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let token: string | null = localStorage.getItem("hormoz.token");
+
+export function setToken(t: string | null) {
+  token = t;
+  if (t) localStorage.setItem("hormoz.token", t);
+  else localStorage.removeItem("hormoz.token");
+}
+
+export function getToken() {
+  return token;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (res.status === 401) {
+    setToken(null);
+    throw new ApiError(401, "session expired, please sign in again");
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && "error" in data
+        ? String((data as { error: { message?: string } }).error?.message ?? res.statusText)
+        : res.statusText;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(p: string) => request<T>(p),
+  post: <T>(p: string, body?: unknown) =>
+    request<T>(p, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }),
+  put: <T>(p: string, body?: unknown) =>
+    request<T>(p, { method: "PUT", body: body === undefined ? undefined : JSON.stringify(body) }),
+  patch: <T>(p: string, body?: unknown) =>
+    request<T>(p, { method: "PATCH", body: body === undefined ? undefined : JSON.stringify(body) }),
+  del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
+};
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  status: string;
+  last_login_at?: string | null;
+}
+
+export interface Stats {
+  total_certificates: number;
+  active_certificates: number;
+  expiring_soon: number;
+  expired_certificates: number;
+  revoked_certificates: number;
+  total_domains: number;
+  active_domains: number;
+  acme_accounts: number;
+  users: number;
+  revocations_30d: number;
+}
+
+export interface Certificate {
+  id: number;
+  serial_number: string;
+  common_name: string;
+  sans: string[];
+  issuer: string;
+  subject: string;
+  not_before: string;
+  not_after: string;
+  key_algorithm: string;
+  signature_algorithm: string;
+  fingerprint_sha256: string;
+  source: string;
+  status: string;
+  auto_renew: boolean;
+  expires_in_days: number;
+  created_at: string;
+}
+
+export interface Domain {
+  id: number;
+  name: string;
+  status: string;
+  verification: string;
+  dns_provider?: string;
+  auto_renew: boolean;
+  renew_before_days: number;
+  notes?: string;
+  certificate_count: number;
+  created_at: string;
+}
+
+export interface ACMEAccount {
+  id: number;
+  email: string;
+  account_url: string;
+  status: string;
+  created_at: string;
+  last_used_at?: string | null;
+}
+
+export interface AuditEvent {
+  id: number;
+  actor_label: string;
+  action: string;
+  resource: string;
+  resource_id: string;
+  status: string;
+  ip_address: string;
+  created_at: string;
+}
+
+export interface Overview {
+  stats: Stats;
+  ca_health: { healthy?: boolean; directory?: string; error?: string };
+  generated_at: string;
+}
+
+export interface SSHKey {
+  id: number;
+  kid: string;
+  name: string;
+  provisioner: string;
+  created_at: string;
+  revoked_at?: string | null;
+  bound_at?: string | null;
+}
+
+export interface SSHCertificateAnswer {
+  certificate: string;
+  private_key: string;
+  ca_certificate: string;
+  principal: string;
+  valid_after: string;
+  valid_before: string;
+  comment?: string;
+}
+
+export interface TransparencyEntry {
+  id: number;
+  serial: string;
+  subject: string;
+  issuer: string;
+  not_before: string;
+  not_after: string;
+  leaf_hash: string;
+  previous_hash: string;
+  entry_hash: string;
+  timestamp: string;
+}
+
+export interface TransparencyLog {
+  entries: TransparencyEntry[];
+  size: number;
+  head: string;
+  algorithm: string;
+  chain: string;
+  generated_at: string;
+}
+
+export interface DNSChallenge {
+  token: string;
+  status: string;
+  value: string;
+  record_name: string;
+  record_type: string;
+  domain?: string;
+}
+
+export interface CertificateProfile {
+  name: string;
+  description: string;
+  key_usage: string[];
+  extended_key_usage: string[];
+}
