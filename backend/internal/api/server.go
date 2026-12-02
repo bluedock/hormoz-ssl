@@ -191,6 +191,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("/api/v1/auth/me", s.auth("certificates.read", s.handleMe))
 	s.mux.HandleFunc("/api/v1/auth/password", s.auth("", s.handleChangePassword))
+	s.mux.HandleFunc("/api/v1/auth/password/reset/request", s.handlePasswordResetRequest)
+	s.mux.HandleFunc("/api/v1/auth/password/reset/confirm", s.handlePasswordResetConfirm)
 	s.mux.HandleFunc("/api/v1/auth/mfa/verify", s.handleMFAVerify)
 	s.mux.HandleFunc("/api/v1/auth/mfa", s.auth("", s.handleMFASetup))
 	s.mux.HandleFunc("/api/v1/auth/mfa/enroll", s.auth("", s.handleMFAEnroll))

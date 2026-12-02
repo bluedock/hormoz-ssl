@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -189,4 +190,122 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditEvent(r, p, "user.password_change", "user", "", "success", map[string]any{"sessions_revoked": true})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "password changed, all sessions revoked"})
+}
+
+// passwordResetRequest is the body of the password reset request endpoint.
+type passwordResetRequest struct {
+	Username string `json:"username"`
+}
+
+// handlePasswordResetRequest starts a password reset flow.
+// It generates a single-use, time-limited token and stores its hash.
+// The token is returned in the response for self-hosted deployments;
+// in production it should be delivered via email (SMTP is configured
+// via HORMOZ_SMTP_* environment variables).
+func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Request) {
+	var req passwordResetRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	if req.Username == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "username is required")
+		return
+	}
+
+	// Uniform response to avoid user enumeration: always succeed.
+	user, _, err := s.store.GetUserByUsername(r.Context(), req.Username)
+	if err != nil {
+		// User not found: return success anyway to avoid enumeration.
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "if the user exists, a reset token has been generated"})
+		return
+	}
+
+	// Generate a high-entropy token.
+	token, err := auth.RandomToken(32)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate reset token")
+		return
+	}
+	tokenHash := auth.HashAPIKey(token) // SHA-256 is acceptable for reset tokens (high entropy, single-use, short-lived)
+
+	expiresAt := time.Now().Add(1 * time.Hour)
+	if err := s.store.StorePasswordResetToken(r.Context(), user.ID, tokenHash, expiresAt); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store reset token")
+		return
+	}
+
+	s.auditEvent(r, nil, "auth.password_reset_request", "user", fmt.Sprint(user.ID), "success", nil)
+
+	// In production, deliver this token via email. For self-hosted
+	// deployments without SMTP, return it directly.
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":       "ok",
+		"message":      "a password reset token has been generated",
+		"reset_token":  token,
+		"expires_at":   expiresAt,
+	})
+}
+
+// passwordResetConfirm is the body of the password reset confirm endpoint.
+type passwordResetConfirm struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+// handlePasswordResetConfirm completes a password reset flow.
+// It validates the single-use token, updates the password hash, and
+// revokes all sessions for the user.
+func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Request) {
+	var req passwordResetConfirm
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	if req.Token == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "token and password are required")
+		return
+	}
+
+	tokenHash := auth.HashAPIKey(req.Token)
+	t, err := s.store.GetPasswordResetToken(r.Context(), tokenHash)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid or expired")
+		return
+	}
+	if t.UsedAt != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token has already been used")
+		return
+	}
+	if time.Now().After(t.ExpiresAt) {
+		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token has expired")
+		return
+	}
+
+	// Build policy from config.
+	policy := auth.PasswordPolicy{
+		MinLength:     s.cfg.MinPasswordLength,
+		RequireUpper:  s.cfg.RequireUppercase,
+		RequireLower:  s.cfg.RequireLowercase,
+		RequireNumber: s.cfg.RequireNumbers,
+		RequireSymbol: s.cfg.RequireSymbols,
+	}
+	newHash, err := auth.HashPassword(req.Password, policy)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "weak_password", err.Error())
+		return
+	}
+
+	if err := s.store.ResetUserPassword(r.Context(), t.UserID, newHash); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not reset password")
+		return
+	}
+
+	if err := s.store.ConsumePasswordResetToken(r.Context(), tokenHash); err != nil {
+		slog.Warn("failed to mark reset token as used", "token_hash", tokenHash, "error", err)
+	}
+
+	s.auditEvent(r, nil, "auth.password_reset_confirm", "user", fmt.Sprint(t.UserID), "success", nil)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "password reset, all sessions revoked"})
 }

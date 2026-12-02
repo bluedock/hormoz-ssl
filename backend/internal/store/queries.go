@@ -273,7 +273,72 @@ func (s *Store) TouchAPIKey(ctx context.Context, id int) {
 	_, _ = s.DB.ExecContext(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, id)
 }
 
+// ---- password reset tokens ----
+
+// PasswordResetToken represents a stored password reset token.
+type PasswordResetToken struct {
+	UserID    int
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
+// StorePasswordResetToken stores a hashed password reset token for a user.
+func (s *Store) StorePasswordResetToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt)
+	return err
+}
+
+// GetPasswordResetToken retrieves a password reset token by its hash.
+func (s *Store) GetPasswordResetToken(ctx context.Context, tokenHash string) (*PasswordResetToken, error) {
+	var t PasswordResetToken
+	var usedAt *time.Time
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT user_id, expires_at, used_at
+		FROM password_reset_tokens
+		WHERE token_hash = $1`, tokenHash).
+		Scan(&t.UserID, &t.ExpiresAt, &usedAt)
+	if err != nil {
+		return nil, err
+	}
+	t.UsedAt = usedAt
+	return &t, nil
+}
+
+// ConsumePasswordResetToken marks a token as used.
+func (s *Store) ConsumePasswordResetToken(ctx context.Context, tokenHash string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE token_hash = $1`, tokenHash)
+	return err
+}
+
+// ResetUserPassword updates a user's password hash and revokes all sessions.
+func (s *Store) ResetUserPassword(ctx context.Context, userID int, newHash string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE users SET password_hash = $1, updated_at = now()
+		WHERE id = $2`, newHash, userID)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+	return err
+}
+
+// CleanupExpiredPasswordResetTokens deletes expired and used tokens.
+func (s *Store) CleanupExpiredPasswordResetTokens(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `
+		DELETE FROM password_reset_tokens
+		WHERE used_at IS NOT NULL OR expires_at < now()`)
+	return err
+}
+
 // ---- domains ----
+
+
 
 // CreateDomain inserts a domain.
 func (s *Store) CreateDomain(ctx context.Context, name, verification, provider string, autoRenew bool, renewBefore int, notes string) (*Domain, error) {
