@@ -148,13 +148,77 @@ Key security features:
 - React + TypeScript — Frontend
 - Inter Font — Typography
 
-## Support
 
-- Documentation: https://github.com/bluedock/hormoz-ssl/wiki
-- Issues: https://github.com/bluedock/hormoz-ssl/issues
-- Discussions: https://github.com/bluedock/hormoz-ssl/discussions
-- Security: security@hormoz-ssl.local
 
-## License
 
-GNU Affero General Public License v3.0 (AGPL-3.0) — see [LICENSE](LICENSE).
+## How it works
+
+Hormoz SSL is a single Go binary that embeds a React frontend. It runs four logical services inside one process:
+
+1. **HTTP API server** — REST endpoints for certificates, domains, users, ACME accounts, and audit logs. Authenticated with JWT sessions; every sensitive action is written to the immutable audit log.
+2. **ACME server** — RFC 8555 directory, registration, orders, authorizations, and challenges (HTTP-01, DNS-01, TLS-ALPN-01). Issues certificates through the embedded CA.
+3. **Private CA** — step-ca engine (embedded or external) signs certificates using your Root CA and intermediate CAs. Maintains a CRL and OCSP responder for revocation.
+4. **Keyring** — AES-256-GCM encrypted secret store with Argon2id key derivation. Supports PKCS#11 hardware tokens (YubiHSM, SoftHSM).
+
+### Certificate issuance flow
+
+1. Client (certbot, acme.sh, Caddy) contacts `https://your-ca:9443/acme/acme/directory`
+2. ACME server validates domain ownership via the chosen challenge
+3. CA signs the certificate and returns the leaf cert + chain
+4. Client installs the certificate; your systems trust it after installing `~/.config/hormoz-ssl/ca/root_ca.crt`
+
+### Data flow
+
+```
+Client (ACME / Dashboard / CLI)
+        |
+        v
+HTTP API / ACME server (single Go binary)
+        |
+        v
+SQLite (dev) or PostgreSQL (prod)  <- certs, users, audit log, domains
+        |
+        v
+step-ca (embedded or external)     <- Root CA, intermediates, signing
+        |
+        v
+Keyring (AES-256-GCM + Argon2id)   <- seals all stored secrets
+```
+
+### Project layout
+
+- `backend/cmd/hormoz-api/` — main entry point
+- `backend/cmd/hz-admin/` — admin CLI (hash, seal, unseal)
+- `backend/cmd/hz-unseal/` — recovery tool
+- `backend/internal/` — auth, crypto, store, ca, audit, renewal, config
+- `frontend/` — React + TypeScript (embedded in the binary)
+- `deployment/hormoz-ssl.service` — systemd unit for production
+- `install-universal.sh` — one-line installer
+- `build.sh` — build script
+
+## Contributing
+
+We welcome contributions.
+
+```bash
+# Development setup
+git clone https://github.com/bluedock/hormoz-ssl
+cd hormoz-ssl
+
+# Build frontend
+cd frontend && npm install && npm run build
+
+# Build backend with embedded frontend
+cd ../backend && go generate ./... && CGO_ENABLED=0 go build -o ../hormoz-ssl ./cmd/hormoz-api
+
+# Run tests
+go test ./...
+```
+
+## Acknowledgments
+
+- smallstep/certificates — Go PKI library
+- golang-jwt/jwt — JWT implementation
+- go-acme/lego — ACME client reference
+- React + TypeScript — Frontend
+- Inter Font — Typography
