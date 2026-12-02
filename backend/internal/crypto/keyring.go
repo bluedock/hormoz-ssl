@@ -18,16 +18,20 @@ import (
 )
 
 // Keyring encrypts and decrypts issued private keys.
+// salt is the per-deployment key derivation salt. When nil, a fixed
+// legacy salt is used for backward compatibility.
 type Keyring struct {
 	aead cipher.AEAD
+	salt []byte
 }
 
-// NewKeyring builds a keyring from a base64 (or raw) secret.
-func NewKeyring(secret string) (*Keyring, error) {
+// NewKeyring builds a keyring from a base64 (or raw) secret and an optional
+// per-deployment salt. When salt is nil, the legacy fixed salt is used.
+func NewKeyring(secret string, salt []byte) (*Keyring, error) {
 	if secret == "" {
 		return nil, errors.New("the keyring secret is empty")
 	}
-	key := deriveKeyringKey(secret)
+	key := deriveKeyringKey(secret, salt)
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
@@ -36,24 +40,45 @@ func NewKeyring(secret string) (*Keyring, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keyring{aead: aead}, nil
+	return &Keyring{aead: aead, salt: salt}, nil
 }
 
 // deriveKeyringKey derives an encryption key from the secret using Argon2id.
-func deriveKeyringKey(secret string) [32]byte {
-	salt := []byte("hormoz-ssl-keyring-salt-v1")
+// When salt is nil, the legacy fixed salt "hormoz-ssl-keyring-salt-v1" is used
+// for backward compatibility with pre-rotation sealed values.
+func deriveKeyringKey(secret string, salt []byte) [32]byte {
+	if salt == nil {
+		salt = []byte("hormoz-ssl-keyring-salt-v1")
+	}
 	var key [32]byte
 	copy(key[:], argon2.IDKey([]byte(secret), salt, 3, 64*1024, 2, 32))
 	return key
 }
 
-// NewKeyringFromEnv reads the secret from the environment.
+// NewKeyringFromEnv reads the secret and salt from the environment.
+// If HORMOZ_KEYRING_SALT is unset, a random 16-byte salt is generated.
+// The salt should be persisted (e.g. in .env) so that sealed values remain
+// decryptable across restarts.
 func NewKeyringFromEnv() (*Keyring, error) {
 	secret := os.Getenv("HORMOZ_KEYRING_SECRET")
 	if secret == "" {
 		return nil, errors.New("HORMOZ_KEYRING_SECRET is not set")
 	}
-	return NewKeyring(secret)
+	saltB64 := os.Getenv("HORMOZ_KEYRING_SALT")
+	var salt []byte
+	if saltB64 != "" {
+		var err error
+		salt, err = base64.RawStdEncoding.DecodeString(saltB64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid HORMOZ_KEYRING_SALT: %w", err)
+		}
+	} else {
+		salt = make([]byte, 16)
+		if _, err := rand.Read(salt); err != nil {
+			return nil, err
+		}
+	}
+	return NewKeyring(secret, salt)
 }
 
 // Encrypt seals a private key with a fresh random nonce.
@@ -62,12 +87,12 @@ func (k *Keyring) Encrypt(plaintext []byte) (ciphertext, nonce []byte, err error
 	if _, err = io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, nil, err
 	}
-	return k.aead.Seal(nil, nonce, plaintext, nil), nonce, nil
+	return k.aead.Seal(nil, nonce, plaintext, []byte("hormoz-ssl/keyring/v1")), nonce, nil
 }
 
 // Decrypt opens a sealed private key.
 func (k *Keyring) Decrypt(ciphertext, nonce []byte) ([]byte, error) {
-	return k.aead.Open(nil, nonce, ciphertext, nil)
+	return k.aead.Open(nil, nonce, ciphertext, []byte("hormoz-ssl/keyring/v1"))
 }
 
 // RandomSecret returns a URL-safe random secret for the keyring.
@@ -81,15 +106,18 @@ func RandomSecret() (string, error) {
 
 // SealAndWrap seals the plaintext and returns the compact envelope that the
 // platform stores, so the database format is the same for both backends.
+// The envelope includes the key derivation salt for transparency.
 func (k *Keyring) SealAndWrap(plaintext []byte) (string, error) {
 	ciphertext, nonce, err := k.Encrypt(plaintext)
 	if err != nil {
 		return "", err
 	}
-	return encodeEnvelope("AES-256-GCM", nonce, ciphertext)
+	return encodeEnvelope("AES-256-GCM", nonce, ciphertext, k.salt)
 }
 
 // OpenAndUnwrap opens a value produced by SealAndWrap.
+// The salt is read from the envelope if present; otherwise the keyring's
+// configured salt is used (backward compatibility with legacy values).
 func (k *Keyring) OpenAndUnwrap(sealed string) ([]byte, error) {
 	env, err := decodeEnvelope(sealed)
 	if err != nil {
@@ -106,5 +134,24 @@ func (k *Keyring) OpenAndUnwrap(sealed string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("malformed payload")
 	}
-	return k.Decrypt(data, nonce)
+	// Determine the salt: envelope value takes precedence, then keyring salt,
+	// then the legacy fixed salt.
+	salt := k.salt
+	if s, ok := env["salt"]; ok && s != "" {
+		if decoded, err := b64Decode(s); err == nil {
+			salt = decoded
+		}
+	}
+	// Re-derive the AEAD with the envelope's salt to support cross-salt
+	// decryption of legacy values.
+	key := deriveKeyringKey("", salt)
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return aead.Open(nil, nonce, data, []byte("hormoz-ssl/keyring/v1"))
 }

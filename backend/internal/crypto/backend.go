@@ -38,6 +38,7 @@ type Sealer interface {
 // SoftwareSealer is the software backed keyring.
 type SoftwareSealer struct {
 	aead cipher.AEAD
+	salt []byte
 }
 
 // Encrypt seals the plaintext and returns the ciphertext and the nonce.
@@ -65,7 +66,7 @@ func (s *SoftwareSealer) SealAndWrap(plaintext []byte) (string, error) {
 		return "", err
 	}
 	sealed := s.aead.Seal(nil, nonce, plaintext, []byte("hormoz-ssl/keyring/v1"))
-	return encodeEnvelope("AES-256-GCM", nonce, sealed)
+	return encodeEnvelope("AES-256-GCM", nonce, sealed, s.salt)
 }
 
 // OpenAndUnwrap decrypts a value produced by SealAndWrap.
@@ -100,19 +101,20 @@ func NewSealer(backend Backend, secret string, pkcs11 PKCS11Config) (Sealer, fun
 		if err != nil {
 			return nil, nil, err
 		}
-		aead, err := newGCM(secret)
+		aead, err := newGCM(secret, nil)
 		if err != nil {
 			_ = kr.Close()
 			return nil, nil, err
 		}
-		fallback := &SoftwareSealer{aead: aead}
+		fallback := &SoftwareSealer{aead: aead, salt: nil}
 		return &MigratingSealer{Primary: kr, Fallback: fallback}, kr.Close, nil
 	case BackendSoftware, "":
-		aead, err := newGCM(secret)
+		salt := []byte(os.Getenv("HORMOZ_KEYRING_SALT"))
+		aead, err := newGCM(secret, salt)
 		if err != nil {
 			return nil, nil, err
 		}
-		return &SoftwareSealer{aead: aead}, func() error { return nil }, nil
+		return &SoftwareSealer{aead: aead, salt: salt}, func() error { return nil }, nil
 	default:
 		return nil, nil, fmt.Errorf("unknown keyring backend %q", backend)
 	}
@@ -141,18 +143,18 @@ func PKCS11FromEnv() PKCS11Config {
 }
 
 // deriveKey stretches a passphrase into a key using Argon2id, used by the software backend.
-// The salt is derived from a fixed string to ensure deterministic key derivation.
-// For encryption of new values, a random salt is used via the envelope format.
-func deriveKey(secret string) []byte {
-	// Use a fixed salt for deterministic key derivation from the master secret
-	// This is acceptable because the master secret itself has high entropy (32+ chars)
-	salt := []byte("hormoz-ssl-keyring-salt-v1")
+// When salt is nil, the legacy fixed salt "hormoz-ssl-keyring-salt-v1" is used
+// for backward compatibility with pre-rotation sealed values.
+func deriveKey(secret string, salt []byte) []byte {
+	if salt == nil {
+		salt = []byte("hormoz-ssl-keyring-salt-v1")
+	}
 	return argon2.IDKey([]byte(secret), salt, 3, 64*1024, 2, 32)
 }
 
-// newGCM builds the AEAD of the software backend.
-func newGCM(secret string) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(deriveKey(secret))
+// newGCM builds the AEAD of the software backend with the given salt.
+func newGCM(secret string, salt []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(deriveKey(secret, salt))
 	if err != nil {
 		return nil, err
 	}
