@@ -336,6 +336,55 @@ func (s *Store) CleanupExpiredPasswordResetTokens(ctx context.Context) error {
 	return err
 }
 
+// ---- MFA challenge tokens ----
+
+// MFAChallenge represents a stored MFA challenge token.
+type MFAChallenge struct {
+	UserID    int
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
+// StoreMFAChallenge stores a hashed MFA challenge token for a user.
+func (s *Store) StoreMFAChallenge(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO mfa_challenges (user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt)
+	return err
+}
+
+// GetMFAChallenge retrieves an MFA challenge token by its hash.
+func (s *Store) GetMFAChallenge(ctx context.Context, tokenHash string) (*MFAChallenge, error) {
+	var t MFAChallenge
+	var usedAt *time.Time
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT user_id, expires_at, used_at
+		FROM mfa_challenges
+		WHERE token_hash = $1`, tokenHash).
+		Scan(&t.UserID, &t.ExpiresAt, &usedAt)
+	if err != nil {
+		return nil, err
+	}
+	t.UsedAt = usedAt
+	return &t, nil
+}
+
+// ConsumeMFAChallenge marks a token as used.
+func (s *Store) ConsumeMFAChallenge(ctx context.Context, tokenHash string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE mfa_challenges SET used_at = now()
+		WHERE token_hash = $1`, tokenHash)
+	return err
+}
+
+// CleanupExpiredMFAChallenges deletes expired and used tokens.
+func (s *Store) CleanupExpiredMFAChallenges(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `
+		DELETE FROM mfa_challenges
+		WHERE used_at IS NOT NULL OR expires_at < now()`)
+	return err
+}
+
 // ---- domains ----
 
 

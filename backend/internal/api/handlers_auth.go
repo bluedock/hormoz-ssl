@@ -65,7 +65,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// the first step. A short-lived challenge is issued and the session token
 	// is only handed out after a valid one-time code.
 	if user.MFAEnabled {
-		challenge := s.issueMFAChallenge(user.ID)
+		challenge := s.issueMFAChallenge(r, user.ID)
 		if challenge == "" {
 			writeError(w, http.StatusInternalServerError, "internal_error", "could not start the second factor")
 			return

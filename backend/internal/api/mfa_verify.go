@@ -10,16 +10,6 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
-// pendingMFATokens holds the short-lived tokens that are issued after a
-// successful password check when the account has a second factor.
-//
-// The token is bound to the user and expires quickly: it only authorises the
-// second step of the login.
-type pendingMFAToken struct {
-	UserID    int
-	ExpiresAt time.Time
-}
-
 // authRandomToken returns a URL-safe random string.
 func authRandomToken(n int) (string, error) {
 	return auth.RandomToken(n)
@@ -44,20 +34,23 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pending, ok := s.mfaPending[req.Challenge]
-	if !ok {
+	tokenHash := auth.HashAPIKey(req.Challenge)
+	t, err := s.store.GetMFAChallenge(r.Context(), tokenHash)
+	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown or expired")
 		return
 	}
-	if time.Now().After(pending.ExpiresAt) {
-		delete(s.mfaPending, req.Challenge)
+	if t.UsedAt != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge has already been used")
+		return
+	}
+	if time.Now().After(t.ExpiresAt) {
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge has expired")
 		return
 	}
 
-	secret, err := s.totpForUser(r, pending.UserID)
+	secret, err := s.totpForUser(r, t.UserID)
 	if err != nil {
-		delete(s.mfaPending, req.Challenge)
 		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
 		return
 	}
@@ -68,9 +61,11 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The challenge is single use.
-	delete(s.mfaPending, req.Challenge)
+	if err := s.store.ConsumeMFAChallenge(r.Context(), tokenHash); err != nil {
+		slog.Warn("failed to mark challenge as used", "challenge", req.Challenge, "error", err)
+	}
 
-	u, err := s.store.GetUserByID(r.Context(), pending.UserID)
+	u, err := s.store.GetUserByID(r.Context(), t.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
 		return
@@ -117,33 +112,20 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 // issueMFAChallenge creates a short-lived challenge for the second step.
-func (s *Server) issueMFAChallenge(userID int) string {
+// The challenge is stored in the database so it survives restarts and works
+// across multiple instances.
+func (s *Server) issueMFAChallenge(r *http.Request, userID int) string {
 	token, err := authRandomToken(24)
 	if err != nil {
 		return ""
 	}
-	s.mfaMu.Lock()
-	defer s.mfaMu.Unlock()
-	// Keep the map small: drop the expired entries on every insertion.
-	now := time.Now()
-	for k, v := range s.mfaPending {
-		if now.After(v.ExpiresAt) {
-			delete(s.mfaPending, k)
-		}
+	tokenHash := auth.HashAPIKey(token)
+	expiresAt := time.Now().Add(5 * time.Minute)
+	if err := s.store.StoreMFAChallenge(r.Context(), userID, tokenHash, expiresAt); err != nil {
+		slog.Warn("failed to store MFA challenge", "user_id", userID, "error", err)
+		return ""
 	}
-	s.mfaPending[token] = pendingMFAToken{UserID: userID, ExpiresAt: now.Add(5 * time.Minute)}
 	return token
-}
-
-// mfaUser returns the user behind a pending challenge.
-func (s *Server) mfaUser(challenge string) (int, bool) {
-	s.mfaMu.Lock()
-	defer s.mfaMu.Unlock()
-	p, ok := s.mfaPending[challenge]
-	if !ok || time.Now().After(p.ExpiresAt) {
-		return 0, false
-	}
-	return p.UserID, true
 }
 
 var _ = store.ErrNotFound

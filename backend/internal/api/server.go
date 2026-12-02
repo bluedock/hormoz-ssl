@@ -47,10 +47,6 @@ type Server struct {
 	crlIssuer *x509.Certificate
 	crlKey    crypto.Signer
 
-	// pending multi factor challenges
-	mfaMu      sync.Mutex
-	mfaPending map[string]pendingMFAToken
-
 	// acmeProxy forwards the ACME requests of the clients outside and
 	// rewrites the addresses of the directory.
 	acmeProxy *acmeProxy
@@ -74,7 +70,6 @@ func (s *Server) SetRenewalEngine(e *renewal.Engine) { s.renewal = e }
 func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.Client, kr hormozcrypto.Sealer, frontendFS embed.FS) *Server {
 	s := &Server{
 		keyring:    kr,
-		mfaPending: map[string]pendingMFAToken{},
 		cfg:        cfg,
 		store:      st,
 		audit:      au,
