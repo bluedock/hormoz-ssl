@@ -303,18 +303,28 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 		if strings.HasPrefix(tok, "hsk_") {
-			id, role, scopes, err := s.store.LookupAPIKey(r.Context(), auth.HashAPIKey(tok))
+			// API key authentication: look up by prefix, then verify each
+			// candidate's Argon2id PHC string against the presented key.
+			prefix := tok[:12]
+			candidates, err := s.store.LookupAPIKeyByPrefix(r.Context(), prefix)
 			if err != nil {
 				return nil, err
 			}
-			u, err := s.store.GetUserByID(r.Context(), id)
-			if err != nil {
-				return nil, err
+			for _, c := range candidates {
+				ok, err := auth.VerifyAPIKey(tok, c.PHCString)
+				if err != nil || !ok {
+					continue
+				}
+				u, err := s.store.GetUserByID(r.Context(), c.UserID)
+				if err != nil {
+					return nil, err
+				}
+				if u.Status != "active" {
+					return nil, errAuth("user account is not active")
+				}
+				return &Principal{UserID: u.ID, Username: u.Username, Role: c.Role, Scopes: c.Scopes, APIKey: true}, nil
 			}
-			if u.Status != "active" {
-				return nil, errAuth("user account is not active")
-			}
-			return &Principal{UserID: u.ID, Username: u.Username, Role: role, Scopes: scopes, APIKey: true}, nil
+			return nil, errAuth("invalid API key")
 		}
 		claims, err := s.tokens.Parse(tok)
 		if err != nil {

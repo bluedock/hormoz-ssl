@@ -39,7 +39,7 @@ func main() {
 
 	switch action {
 	case "hash":
-		hash, err := auth.HashPassword(value)
+		hash, err := auth.HashPasswordDefault(value)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "could not hash the password:", err)
 			os.Exit(1)

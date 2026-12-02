@@ -310,6 +310,17 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not update the user")
 		return
 	}
+	// Revoke all sessions if the role changed (session fixation protection:
+	// a downgraded user must not retain an elevated session).
+	if req.Role != "" {
+		oldUser, _, err := s.store.GetUserByUsername(r.Context(), req.Username)
+		if err == nil && oldUser.Role != req.Role {
+			if err := s.store.RevokeAllUserSessions(r.Context(), id); err != nil {
+				slog.Warn("failed to revoke sessions after role change", "user_id", id, "error", err)
+			}
+			s.auditEvent(r, s.principal(r), "user.session_revoked", "user", fmt.Sprint(id), "revoked", map[string]any{"old_role": oldUser.Role, "new_role": req.Role})
+		}
+	}
 	s.auditEvent(r, s.principal(r), "user.update", "user", fmt.Sprint(id), "success", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
@@ -361,7 +372,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := s.principal(r)
-	plain, hash, prefix, err := auth.GenerateAPIKey()
+	plain, phcString, prefix, err := auth.GenerateAPIKey()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate the key")
 		return
@@ -376,7 +387,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 			expires = &t
 		}
 	}
-	if err := s.store.StoreAPIKey(r.Context(), p.UserID, req.Name, hash, prefix, scopes, expires); err != nil {
+	if err := s.store.StoreAPIKey(r.Context(), p.UserID, req.Name, phcString, prefix, scopes, expires); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the API key")
 		return
 	}

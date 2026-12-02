@@ -188,35 +188,51 @@ func (s *Store) CreateSession(ctx context.Context, sessionID string, userID int,
 
 // ---- api keys ----
 
-// StoreAPIKey persists an API key hash.
-func (s *Store) StoreAPIKey(ctx context.Context, userID int, name, hash, prefix string, scopes []string, expires *time.Time) error {
+// APIKeyCandidate is a candidate API key match returned by prefix lookup.
+// The caller must verify the presented key against PHCString using
+// auth.VerifyAPIKey before accepting it.
+type APIKeyCandidate struct {
+	UserID     int
+	Role       string
+	Scopes     []string
+	PHCString  string
+}
+
+// StoreAPIKey persists an API key's Argon2id PHC string.
+func (s *Store) StoreAPIKey(ctx context.Context, userID int, name, phcString, prefix string, scopes []string, expires *time.Time) error {
 	sc, _ := json.Marshal(scopes)
 	_, err := s.DB.ExecContext(ctx, `
 		INSERT INTO api_keys (user_id, name, key_hash, prefix, scopes, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6)`, userID, name, hash, prefix, sc, expires)
+		VALUES ($1,$2,$3,$4,$5,$6)`, userID, name, phcString, prefix, sc, expires)
 	return err
 }
 
-// LookupAPIKey resolves an API key hash to its owner and scopes.
-func (s *Store) LookupAPIKey(ctx context.Context, hash string) (int, string, []string, error) {
-	var userID int
-	var role string
-	var scopesRaw []byte
-	err := s.DB.QueryRowContext(ctx, `
-		SELECT k.user_id, r.name, k.scopes::text
+// LookupAPIKeyByPrefix returns all non-revoked, non-expired API keys
+// with the given prefix. The caller verifies each candidate's PHCString
+// against the presented key using auth.VerifyAPIKey.
+func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT k.user_id, r.name, k.scopes::text, k.key_hash
 		FROM api_keys k JOIN users u ON u.id = k.user_id JOIN roles r ON r.id = u.role_id
-		WHERE k.key_hash = $1 AND k.revoked_at IS NULL
-		  AND (k.expires_at IS NULL OR k.expires_at > now())`, hash).
-		Scan(&userID, &role, &scopesRaw)
-	if err == sql.ErrNoRows {
-		return 0, "", nil, ErrNotFound
-	}
+		WHERE k.prefix = $1 AND k.revoked_at IS NULL
+		  AND (k.expires_at IS NULL OR k.expires_at > now())`, prefix)
 	if err != nil {
-		return 0, "", nil, err
+		return nil, err
 	}
-	var scopes []string
-	_ = json.Unmarshal(scopesRaw, &scopes)
-	return userID, role, scopes, nil
+	defer rows.Close()
+	out := []APIKeyCandidate{}
+	for rows.Next() {
+		var c APIKeyCandidate
+		var scopesRaw []byte
+		if err := rows.Scan(&c.UserID, &c.Role, &scopesRaw, &c.PHCString); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(scopesRaw, &c.Scopes); err != nil {
+			c.Scopes = nil
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // ListAPIKeys returns the keys of a user (never the secret).

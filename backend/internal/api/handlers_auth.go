@@ -105,6 +105,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Create session record
+	// Revoke all existing sessions for this user (session fixation protection:
+	// the newly authenticated session is the only valid one).
+	if err := s.store.RevokeAllUserSessions(r.Context(), user.ID); err != nil {
+		slog.Warn("failed to revoke existing sessions on login", "user_id", user.ID, "error", err)
+	}
 	_ = s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp)
 	s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "success", nil)
 	writeJSON(w, http.StatusOK, map[string]any{

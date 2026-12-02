@@ -162,21 +162,55 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
-// GenerateAPIKey returns (plaintext, hash, prefix). Only the hash is stored.
-func GenerateAPIKey() (plain, hash, prefix string, err error) {
+// GenerateAPIKey returns (plaintext, phcString, prefix). Only the phcString is stored.
+// The plaintext is shown to the user exactly once.
+func GenerateAPIKey() (plain, phcString, prefix string, err error) {
 	buf := make([]byte, 32)
 	if _, err = rand.Read(buf); err != nil {
 		return "", "", "", err
 	}
 	plain = "hsk_" + base64.RawURLEncoding.EncodeToString(buf)
-	sum := sha256.Sum256([]byte(plain))
-	return plain, hex.EncodeToString(sum[:]), plain[:12], nil
+	salt := make([]byte, 16)
+	if _, err = rand.Read(salt); err != nil {
+		return "", "", "", err
+	}
+	key := argon2.IDKey([]byte(plain), salt, 3, 64*1024, 1, 32)
+	phcString = fmt.Sprintf("$argon2id$v=19$m=65536,t=3,p=1$%s$%s",
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key))
+	return plain, phcString, plain[:12], nil
 }
 
-// HashAPIKey returns the stored hash for a presented key.
+// HashAPIKey returns the SHA-256 hash of a presented key.
+// Deprecated: use VerifyAPIKey with Argon2id PHC strings instead.
+// Kept for backward compatibility during migration.
 func HashAPIKey(plain string) string {
 	sum := sha256.Sum256([]byte(plain))
 	return hex.EncodeToString(sum[:])
+}
+
+// VerifyAPIKey checks a presented API key against an Argon2id PHC string
+// stored in the database. Uses constant-time comparison.
+func VerifyAPIKey(plain, phcString string) (bool, error) {
+	parts := strings.Split(phcString, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false, fmt.Errorf("malformed API key hash")
+	}
+	var mem, t uint32
+	var p uint8
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &t, &p); err != nil {
+		return false, fmt.Errorf("malformed API key hash parameters")
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil {
+		return false, fmt.Errorf("malformed API key hash salt")
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil {
+		return false, fmt.Errorf("malformed API key hash")
+	}
+	got := argon2.IDKey([]byte(plain), salt, t, mem, p, uint32(len(want)))
+	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
 // TokenIssuer mints and validates session JWTs.
