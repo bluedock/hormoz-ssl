@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/frontend/public/favicon.svg" alt="Hormoz SSL" width="120" height="120">
+  <img src="https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/frontend/public/favicon.svg" alt="Hormoz SSL" width="120" height="120">
 </p>
 
 <h1 align="center">Hormoz SSL</h1>
@@ -17,23 +17,23 @@
   <a href="#-installation"><strong>Installation</strong></a> •
   <a href="#-usage"><strong>Usage</strong></a> •
   <a href="#-configuration"><strong>Configuration</strong></a> •
-  <a href="https://github.com/hormoz-ssl/hormoz-ssl/blob/main/CHANGELOG.md"><strong>Changelog</strong></a>
+  <a href="https://github.com/bluedock/hormoz-ssl/blob/main/CHANGELOG.md"><strong>Changelog</strong></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/hormoz-ssl/hormoz-ssl/releases/latest">
-    <img src="https://img.shields.io/github/v/release/hormoz-ssl/hormoz-ssl?label=Latest%20Release&style=for-the-badge" alt="Latest Release">
+  <a href="https://github.com/bluedock/hormoz-ssl/releases/latest">
+    <img src="https://img.shields.io/github/v/release/bluedock/hormoz-ssl?label=Latest%20Release&style=for-the-badge" alt="Latest Release">
   </a>
-  <a href="https://github.com/hormoz-ssl/hormoz-ssl/actions/workflows/build.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/hormoz-ssl/hormoz-ssl/build.yml?label=Build&style=for-the-badge" alt="Build Status">
+  <a href="https://github.com/bluedock/hormoz-ssl/actions/workflows/build.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/bluedock/hormoz-ssl/build.yml?label=Build&style=for-the-badge" alt="Build Status">
   </a>
-  <a href="https://goreportcard.com/report/github.com/hormoz-ssl/hormoz-ssl">
-    <img src="https://goreportcard.com/badge/github.com/hormoz-ssl/hormoz-ssl?style=for-the-badge" alt="Go Report Card">
+  <a href="https://goreportcard.com/report/github.com/bluedock/hormoz-ssl">
+    <img src="https://goreportcard.com/badge/github.com/bluedock/hormoz-ssl?style=for-the-badge" alt="Go Report Card">
   </a>
-  <a href="https://github.com/hormoz-ssl/hormoz-ssl/blob/main/LICENSE">
+  <a href="https://github.com/bluedock/hormoz-ssl/blob/main/LICENSE">
       <img src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=for-the-badge" alt="License: AGPL-3.0">
     </a>
-  <a href="https://github.com/hormoz-ssl/hormoz-ssl/security/policy">
+  <a href="https://github.com/bluedock/hormoz-ssl/security/policy">
     <img src="https://img.shields.io/badge/Security-Policy-blue?style=for-the-badge" alt="Security Policy">
   </a>
 </p>
@@ -107,15 +107,15 @@
 
 ```bash
 # Download and install latest release
-curl -fsSL https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install-universal.sh | bash
+curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Or with wget
-wget -qO- https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install-universal.sh | bash
+wget -qO- https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 ```
 
 ### Manual Download
 
-1. Go to [Releases](https://github.com/hormoz-ssl/hormoz-ssl/releases/latest)
+1. Go to [Releases](https://github.com/bluedock/hormoz-ssl/releases/latest)
 2. Download the binary for your platform:
    - `hormoz-ssl-linux-amd64` (Linux x86_64)
    - `hormoz-ssl-linux-arm64` (Linux ARM64)
@@ -204,20 +204,20 @@ Open **https://localhost:9443** in your browser.
 
 ```bash
 # Latest stable
-curl -fsSL https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install-universal.sh | bash
+curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Specific version
-VERSION=v1.2.3 curl -fsSL https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install-universal.sh | bash
+VERSION=v1.2.3 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Custom install directory
-INSTALL_DIR=~/.local/bin curl -fsSL https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install-universal.sh | bash
+INSTALL_DIR=~/.local/bin curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 ```
 
 ### Option 2: Package Managers
 
 ```bash
 # Homebrew (macOS/Linux)
-brew tap hormoz-ssl/hormoz-ssl
+brew tap bluedock/hormoz-ssl
 brew install hormoz-ssl
 
 # Arch Linux (AUR)
@@ -233,28 +233,12 @@ sudo dnf config-manager --add-repo https://pkg.hormoz-ssl.dev/rpm/hormoz-ssl.rep
 sudo dnf install hormoz-ssl
 ```
 
-### Option 3: Docker
-
-```bash
-# Quick run
-docker run -d \
-  --name hormoz-ssl \
-  -p 9443:9443 \
-  -v hormoz-data:/data \
-  -v ./config:/config:ro \
-  ghcr.io/hormoz-ssl/hormoz-ssl:latest
-
-# Docker Compose (production stack)
-git clone https://github.com/hormoz-ssl/hormoz-ssl
-cd hormoz-ssl
-docker compose up -d
-```
 
 ### Option 4: Build from Source
 
 ```bash
 # Requirements: Go 1.24+, Node.js 20+ (for frontend)
-git clone https://github.com/hormoz-ssl/hormoz-ssl
+git clone https://github.com/bluedock/hormoz-ssl
 cd hormoz-ssl
 ./build.sh
 
@@ -446,7 +430,7 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guid
 
 ```bash
 # Development setup
-git clone https://github.com/hormoz-ssl/hormoz-ssl
+git clone https://github.com/bluedock/hormoz-ssl
 cd hormoz-ssl
 
 # Build frontend
@@ -481,9 +465,9 @@ This license requires that anyone who modifies the software and runs it over a n
 
 ## 📞 Support
 
-- **Documentation**: [GitHub Wiki](https://github.com/hormoz-ssl/hormoz-ssl/wiki)
-- **Issues**: [GitHub Issues](https://github.com/hormoz-ssl/hormoz-ssl/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/hormoz-ssl/hormoz-ssl/discussions)
+- **Documentation**: [GitHub Wiki](https://github.com/bluedock/hormoz-ssl/wiki)
+- **Issues**: [GitHub Issues](https://github.com/bluedock/hormoz-ssl/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/bluedock/hormoz-ssl/discussions)
 - **Security**: security@hormoz-ssl.local
 
 ---

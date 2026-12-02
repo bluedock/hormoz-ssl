@@ -1,15 +1,15 @@
 #!/bin/bash
 # Hormoz SSL - Universal Installer
 # Downloads and installs Hormoz SSL from GitHub releases
-# Usage: curl -fsSL https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install.sh | bash
-#        wget -qO- https://raw.githubusercontent.com/hormoz-ssl/hormoz-ssl/main/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
+#        wget -qO- https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 set -euo pipefail
 
 # ═══════════════════════════════════════════════════════════════════════
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════
-REPO="hormoz-ssl/hormoz-ssl"
+REPO="bluedock/hormoz-ssl"
 BINARY_NAME="hormoz-ssl"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 VERSION="${VERSION:-latest}"
@@ -213,7 +213,7 @@ create_systemd_service() {
         cat > /etc/systemd/system/hormoz-ssl.service <<'EOF'
 [Unit]
 Description=Hormoz SSL - Private Certificate Authority
-Documentation=https://github.com/hormoz-ssl/hormoz-ssl
+Documentation=https://github.com/bluedock/hormoz-ssl
 After=network-online.target
 Wants=network-online.target
 

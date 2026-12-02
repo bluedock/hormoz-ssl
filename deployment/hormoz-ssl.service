@@ -1,6 +1,6 @@
 [Unit]
 Description=Hormoz SSL - Private Certificate Authority
-Documentation=https://github.com/hormoz-ssl/hormoz-ssl
+Documentation=https://github.com/bluedock/hormoz-ssl
 After=network-online.target
 Wants=network-online.target
 
