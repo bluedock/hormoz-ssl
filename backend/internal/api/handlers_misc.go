@@ -266,7 +266,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "username and role are required")
 		return
 	}
-	hash, err := auth.HashPassword(req.Password)
+	hash, err := auth.HashPasswordDefault(req.Password)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "weak_password", err.Error())
 		return
@@ -299,7 +299,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := ""
 	if req.Password != "" {
-		h, err := auth.HashPassword(req.Password)
+		h, err := auth.HashPasswordDefault(req.Password)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "weak_password", err.Error())
 			return

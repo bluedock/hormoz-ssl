@@ -8,6 +8,9 @@ backups/
 *.pass
 ca/secrets/
 ca/offline-root/
+hormoz-ssl
+hz-admin
+hz-unseal
 ca/step-ca/
 ca/public/
 ca/certs/

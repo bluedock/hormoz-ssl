@@ -40,7 +40,7 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
-//go:embed ../../../frontend/dist/*
+//go:embed dist/*
 var frontendFS embed.FS
 
 func main() {
@@ -163,7 +163,7 @@ func bootstrapAdmin(st *store.Store, cfg *config.Config) error {
 	if len(users) > 0 {
 		return nil
 	}
-	hash, err := auth.HashPassword(cfg.BootstrapAdminPass)
+	hash, err := auth.HashPasswordDefault(cfg.BootstrapAdminPass)
 	if err != nil {
 		return err
 	}
