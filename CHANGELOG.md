@@ -2,7 +2,9 @@
 
 All notable changes to Hormoz SSL will be documented in this file.
 
-## [Unreleased] - Security Hardening & Local-First Architecture
+## [Unreleased]
+
+## [1.0.0] - 2026-12-02 - Security Hardening & Local-First Architecture
 
 ### Security Enhancements
 
