@@ -17,9 +17,14 @@ import (
 //go:embed all:migrations
 var migrationFS embed.FS
 
+//go:embed all:migrations_sqlite
+var migrationSQLiteFS embed.FS
+
 // Store wraps the database connection pool.
 type Store struct {
-	DB *sql.DB
+	DB         *sql.DB
+	driver     string
+	migrationFS embed.FS
 }
 
 // Open connects to the database (PostgreSQL or SQLite) and waits for it to become ready.
@@ -48,7 +53,7 @@ func Open(dsn string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Configure connection pool based on driver
 	if driver == "sqlite3" {
 		// SQLite: single connection for writes, but allow multiple readers
@@ -66,7 +71,13 @@ func Open(dsn string) (*Store, error) {
 	var lastErr error
 	for i := 0; i < 60; i++ {
 		if lastErr = db.PingContext(ctx); lastErr == nil {
-			return &Store{DB: db}, nil
+			store := &Store{DB: db, driver: driver}
+			if driver == "sqlite3" {
+				store.migrationFS = migrationSQLiteFS
+			} else {
+				store.migrationFS = migrationFS
+			}
+			return store, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -83,8 +94,11 @@ func (s *Store) Close() error { return s.DB.Close() }
 // Migrate applies the embedded SQL migrations exactly once, in lexical order.
 func (s *Store) Migrate() error {
 	ctx := context.Background()
+
+	// schema_migrations table: TEXT for applied_at on both drivers
+	// (TIMESTAMPTZ is PostgreSQL-only, TEXT works everywhere)
 	_, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-		version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`)
+		version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`)
 	if err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
@@ -103,7 +117,7 @@ func (s *Store) Migrate() error {
 	}
 	rows.Close()
 
-	entries, err := migrationFS.ReadDir("migrations")
+	entries, err := s.migrationFS.ReadDir(".")
 	if err != nil {
 		return err
 	}
@@ -115,11 +129,16 @@ func (s *Store) Migrate() error {
 	}
 	sort.Strings(names)
 
+	migrationDir := "."
+	placeholder := "?"
+	if s.driver != "sqlite3" {
+		placeholder = "$1"
+	}
 	for _, name := range names {
 		if applied[name] {
 			continue
 		}
-		body, err := migrationFS.ReadFile(filepath.Join("migrations", name))
+		body, err := s.migrationFS.ReadFile(filepath.Join(migrationDir, name))
 		if err != nil {
 			return err
 		}
@@ -131,7 +150,7 @@ func (s *Store) Migrate() error {
 			tx.Rollback()
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version) VALUES ($1)`, name); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations(version) VALUES (`+placeholder+`)`, name); err != nil {
 			tx.Rollback()
 			return err
 		}
