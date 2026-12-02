@@ -192,23 +192,3 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     version    TEXT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- The transparency log of the authority.
---
--- Every certificate that the platform issues goes into the log, and the
--- log is a hash chain: every entry holds the hash of the entry before it,
--- so a certificate that was taken out changes every hash after it.
-CREATE TABLE IF NOT EXISTS transparency_entries (
-    id             BIGSERIAL PRIMARY KEY,
-    serial_number  TEXT NOT NULL UNIQUE,
-    subject        TEXT NOT NULL,
-    issuer         TEXT NOT NULL,
-    not_before     TIMESTAMPTZ NOT NULL,
-    not_after      TIMESTAMPTZ NOT NULL,
-    leaf_hash      TEXT NOT NULL,
-    previous_hash  TEXT NOT NULL DEFAULT '',
-    entry_hash     TEXT NOT NULL,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS idx_transparency_created ON transparency_entries(created_at);

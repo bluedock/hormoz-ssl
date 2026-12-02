@@ -151,18 +151,18 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) routes() {
-	s.mux.HandleFunc("GET /api/health", s.handleHealth)
-	s.mux.HandleFunc("GET /api/health/live", func(w http.ResponseWriter, r *http.Request) {
+	s.mux.HandleFunc("/api/health", s.handleHealth)
+	s.mux.HandleFunc("/api/health/live", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 	})
-	s.mux.HandleFunc("GET /api/health/ready", s.handleReady)
-	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
-	s.mux.HandleFunc("GET /openapi.yaml", s.handleOpenAPI)
-	s.mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleACMEChallenge)
-	s.mux.HandleFunc("GET /api/v1/ca/root.pem", s.handleRootCA)
-	s.mux.HandleFunc("GET /api/v1/ca/root.der", s.handleRootCA)
-	s.mux.HandleFunc("GET /api/v1/ca/bundle.pem", s.handleRootCA)
-	s.mux.HandleFunc("GET /api/v1/ca/root.fingerprint", s.handleRootCAfingerprint)
+	s.mux.HandleFunc("/api/health/ready", s.handleReady)
+	s.mux.HandleFunc("/metrics", s.handleMetrics)
+	s.mux.HandleFunc("/openapi.yaml", s.handleOpenAPI)
+	s.mux.HandleFunc("/.well-known/acme-challenge/{token}", s.handleACMEChallenge)
+	s.mux.HandleFunc("/api/v1/ca/root.pem", s.handleRootCA)
+	s.mux.HandleFunc("/api/v1/ca/root.der", s.handleRootCA)
+	s.mux.HandleFunc("/api/v1/ca/bundle.pem", s.handleRootCA)
+	s.mux.HandleFunc("/api/v1/ca/root.fingerprint", s.handleRootCAfingerprint)
 	s.mux.HandleFunc("GET /acme/", s.acmeProxy.handle)
 	s.mux.HandleFunc("POST /acme/", s.acmeProxy.handle)
 	// The transparency log of the authority. A client can read it and
@@ -170,54 +170,54 @@ func (s *Server) routes() {
 	// outside of the platform.
 	// The manual answer of a dns-01 challenge. The endpoint tells the
 	// operator what to write into the zone of the DNS.
-	s.mux.HandleFunc("POST /api/v1/challenges/dns/retry", s.auth("certificates.issue", s.handleDNSChallengeRetry))
-	s.mux.HandleFunc("GET /api/v1/challenges/dns", s.auth("certificates.read", s.handleListDNSChallenges))
+	s.mux.HandleFunc("/api/v1/challenges/dns/retry", s.auth("certificates.issue", s.handleDNSChallengeRetry))
+	s.mux.HandleFunc("/api/v1/challenges/dns", s.auth("certificates.read", s.handleListDNSChallenges))
 
-	s.mux.HandleFunc("GET /api/v1/transparency/log", s.handleTransparencyLog)
-	s.mux.HandleFunc("GET /api/v1/transparency/proof", s.handleTransparencyProof)
-	s.mux.HandleFunc("POST /api/v1/transparency/verify", s.handleTransparencyVerify)
+	s.mux.HandleFunc("/api/v1/transparency/log", s.handleTransparencyLog)
+	s.mux.HandleFunc("/api/v1/transparency/proof", s.handleTransparencyProof)
+	s.mux.HandleFunc("/api/v1/transparency/verify", s.handleTransparencyVerify)
 
-	s.mux.HandleFunc("GET /api/v1/crl", s.handleCRL)
-	s.mux.HandleFunc("GET /api/v1/crl.pem", s.handleCRLPem)
-	s.mux.HandleFunc("POST /api/v1/ocsp", s.handleOCSP)
-	s.mux.HandleFunc("GET /docs", s.handleDocs)
+	s.mux.HandleFunc("/api/v1/crl", s.handleCRL)
+	s.mux.HandleFunc("/api/v1/crl.pem", s.handleCRLPem)
+	s.mux.HandleFunc("/api/v1/ocsp", s.handleOCSP)
+	s.mux.HandleFunc("/docs", s.handleDocs)
 
 	// security
-	s.mux.HandleFunc("POST /api/v1/csp-report", s.handleCSPReport)
-	s.mux.HandleFunc("GET /.well-known/security.txt", s.handleSecurityTxt)
+	s.mux.HandleFunc("/api/v1/csp-report", s.handleCSPReport)
+	s.mux.HandleFunc("/.well-known/security.txt", s.handleSecurityTxt)
 
 	// auth
-	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
-	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
-	s.mux.HandleFunc("GET /api/v1/auth/me", s.auth("certificates.read", s.handleMe))
-	s.mux.HandleFunc("POST /api/v1/auth/password", s.auth("", s.handleChangePassword))
-	s.mux.HandleFunc("POST /api/v1/auth/mfa/verify", s.handleMFAVerify)
-	s.mux.HandleFunc("GET /api/v1/auth/mfa", s.auth("", s.handleMFASetup))
-	s.mux.HandleFunc("POST /api/v1/auth/mfa/enroll", s.auth("", s.handleMFAEnroll))
-	s.mux.HandleFunc("POST /api/v1/auth/mfa/confirm", s.auth("", s.handleMFAConfirm))
-	s.mux.HandleFunc("POST /api/v1/auth/mfa/disable", s.auth("", s.handleMFADisable))
+	s.mux.HandleFunc("/api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("/api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("/api/v1/auth/me", s.auth("certificates.read", s.handleMe))
+	s.mux.HandleFunc("/api/v1/auth/password", s.auth("", s.handleChangePassword))
+	s.mux.HandleFunc("/api/v1/auth/mfa/verify", s.handleMFAVerify)
+	s.mux.HandleFunc("/api/v1/auth/mfa", s.auth("", s.handleMFASetup))
+	s.mux.HandleFunc("/api/v1/auth/mfa/enroll", s.auth("", s.handleMFAEnroll))
+	s.mux.HandleFunc("/api/v1/auth/mfa/confirm", s.auth("", s.handleMFAConfirm))
+	s.mux.HandleFunc("/api/v1/auth/mfa/disable", s.auth("", s.handleMFADisable))
 
 	// overview
-	s.mux.HandleFunc("GET /api/v1/overview", s.auth("certificates.read", s.handleOverview))
+	s.mux.HandleFunc("/api/v1/overview", s.auth("certificates.read", s.handleOverview))
 
 	// certificates
 	// The certificates of the ssh. They say who a person is and which
 	// machines they may enter, without a password.
-	s.mux.HandleFunc("POST /api/v1/ssh/certificates", s.auth("certificates.issue", s.handleIssueSSHCertificate))
-	s.mux.HandleFunc("GET /api/v1/ssh/ca-key", s.auth("certificates.read", s.handleSSHCAKey))
+	s.mux.HandleFunc("/api/v1/ssh/certificates", s.auth("certificates.issue", s.handleIssueSSHCertificate))
+	s.mux.HandleFunc("/api/v1/ssh/ca-key", s.auth("certificates.read", s.handleSSHCAKey))
 	// The external account bindings of the ACME protocol.
 	s.mux.HandleFunc("GET /api/v1/eab/keys", s.auth("acme.read", s.handleListEABKeys))
 	s.mux.HandleFunc("POST /api/v1/eab/keys", s.auth("acme.write", s.handleCreateEABKey))
-	s.mux.HandleFunc("DELETE /api/v1/eab/keys/{id}", s.auth("acme.write", s.handleRevokeEABKey))
+	s.mux.HandleFunc("/api/v1/eab/keys/{id}", s.auth("acme.write", s.handleRevokeEABKey))
 
-	s.mux.HandleFunc("GET /api/v1/profiles", s.auth("certificates.read", s.handleListProfiles))
+	s.mux.HandleFunc("/api/v1/profiles", s.auth("certificates.read", s.handleListProfiles))
 	s.mux.HandleFunc("GET /api/v1/certificates", s.auth("certificates.read", s.handleListCertificates))
 	s.mux.HandleFunc("POST /api/v1/certificates", s.auth("certificates.issue", s.handleIssueCertificate))
-	s.mux.HandleFunc("GET /api/v1/certificates/{id}", s.auth("certificates.read", s.handleGetCertificate))
-	s.mux.HandleFunc("GET /api/v1/certificates/{id}/chain", s.auth("certificates.read", s.handleCertificateChain))
-	s.mux.HandleFunc("GET /api/v1/certificates/{id}/download", s.auth("certificates.read", s.handleDownloadCertificate))
-	s.mux.HandleFunc("POST /api/v1/certificates/{id}/revoke", s.auth("certificates.revoke", s.handleRevokeCertificate))
-	s.mux.HandleFunc("POST /api/v1/certificates/{id}/renew", s.auth("certificates.issue", s.handleRenewCertificate))
+	s.mux.HandleFunc("/api/v1/certificates/{id}", s.auth("certificates.read", s.handleGetCertificate))
+	s.mux.HandleFunc("/api/v1/certificates/{id}/chain", s.auth("certificates.read", s.handleCertificateChain))
+	s.mux.HandleFunc("/api/v1/certificates/{id}/download", s.auth("certificates.read", s.handleDownloadCertificate))
+	s.mux.HandleFunc("/api/v1/certificates/{id}/revoke", s.auth("certificates.revoke", s.handleRevokeCertificate))
+	s.mux.HandleFunc("/api/v1/certificates/{id}/renew", s.auth("certificates.issue", s.handleRenewCertificate))
 
 	// domains
 	s.mux.HandleFunc("GET /api/v1/domains", s.auth("domains.read", s.handleListDomains))
@@ -229,8 +229,8 @@ func (s *Server) routes() {
 	// acme accounts
 	s.mux.HandleFunc("GET /api/v1/acme/accounts", s.auth("acme.read", s.handleListACMEAccounts))
 	s.mux.HandleFunc("POST /api/v1/acme/accounts", s.auth("acme.write", s.handleCreateACMEAccount))
-	s.mux.HandleFunc("GET /api/v1/acme/directory", s.auth("acme.read", s.handleACMEDirectory))
-	s.mux.HandleFunc("GET /api/v1/acme/orders", s.auth("acme.read", s.handleListOrders))
+	s.mux.HandleFunc("/api/v1/acme/directory", s.auth("acme.read", s.handleACMEDirectory))
+	s.mux.HandleFunc("/api/v1/acme/orders", s.auth("acme.read", s.handleListOrders))
 
 	// users & keys
 	s.mux.HandleFunc("GET /api/v1/users", s.auth("users.read", s.handleListUsers))
@@ -242,11 +242,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/v1/api-keys/{id}", s.auth("users.write", s.handleRevokeAPIKey))
 
 	// audit + settings + renewal
-	s.mux.HandleFunc("GET /api/v1/audit", s.auth("audit.read", s.handleListAudit))
-	s.mux.HandleFunc("GET /api/v1/settings", s.auth("settings.read", s.handleListSettings))
-	s.mux.HandleFunc("PUT /api/v1/settings/{key}", s.auth("settings.write", s.handleSetSetting))
-	s.mux.HandleFunc("POST /api/v1/renewal/run", s.auth("renewal.run", s.handleRunRenewal))
-	s.mux.HandleFunc("GET /api/v1/renewal/due", s.auth("renewal.run", s.handleRenewalDue))
+	s.mux.HandleFunc("/api/v1/audit", s.auth("audit.read", s.handleListAudit))
+	s.mux.HandleFunc("/api/v1/settings", s.auth("settings.read", s.handleListSettings))
+	s.mux.HandleFunc("/api/v1/settings/{key}", s.auth("settings.write", s.handleSetSetting))
+	s.mux.HandleFunc("/api/v1/renewal/run", s.auth("renewal.run", s.handleRunRenewal))
+	s.mux.HandleFunc("/api/v1/renewal/due", s.auth("renewal.run", s.handleRenewalDue))
 }
 
 // ---- middleware ----

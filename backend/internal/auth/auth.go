@@ -104,9 +104,10 @@ func hasCommonPattern(password string) bool {
 		}
 	}
 	// Check for repeated characters (aaa, 111, etc.)
-	repeated := regexp.MustCompile(`(.)\1{2,}`)
-	if repeated.MatchString(password) {
-		return true
+	for i := 2; i < len(password); i++ {
+		if password[i] == password[i-1] && password[i] == password[i-2] {
+			return true
+		}
 	}
 	// Check for sequential characters (abc, 123, etc.)
 	sequential := regexp.MustCompile(`(?:abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz|012|123|234|345|456|567|678|789)`)
