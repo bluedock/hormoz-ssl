@@ -4,259 +4,393 @@ Version 1.0
 Copyright (c) 2026 Hormoz SSL.
 All rights reserved.
 
-This License governs the access to, inspection, and use of the Hormoz SSL software and all associated materials.
+PREAMBLE
 
-By accessing, downloading, or using any portion of the Software, you acknowledge that you have read and agree to the terms of this License.
+This License governs the access, use, deployment, integration, and distribution of the Hormoz SSL software.
+
+Hormoz SSL is publicly available in source code form to provide transparency, enable inspection, and support independent deployment and commercial utilization.
+
+This License permits individuals and organizations to operate Hormoz SSL independently, generate and commercially distribute its outputs, provide related services, and develop independent products that integrate with the Software.
+
+However, the original Hormoz SSL Software remains proprietary. Its standalone resale, unauthorized redistribution, modification, and creation of derivative versions are restricted by this License.
+
+By accessing, downloading, installing, deploying, or using the Software, the Licensee agrees to the terms of this License.
 
 1. DEFINITIONS
 
-"Software" means the Hormoz SSL platform and all original materials distributed by Hormoz SSL, including source code, executable files, applications, APIs, interfaces, documentation, scripts, configurations, designs, and associated components.
+1.1. "Software" means the original Hormoz SSL software, including its source code, executable code, modules, libraries, interfaces, APIs, scripts, configurations, documentation, and associated materials distributed by the Licensor.
 
-"Licensor" means Hormoz SSL and the respective legal owner or authorized rights holder of the Software.
+1.2. "Licensor" means Hormoz SSL and the individual or entity legally authorized to grant rights under this License.
 
-"Licensee" means any individual, organization, company, or legal entity accessing or using the Software.
+1.3. "Licensee" means any individual, organization, company, institution, or legal entity accessing or using the Software.
 
-"Official Infrastructure" means the servers, APIs, databases, authentication systems, backend services, and other technical resources operated or explicitly authorized by Hormoz SSL.
+1.4. "Official Infrastructure" means servers, APIs, databases, authentication systems, and other infrastructure operated or authorized by Hormoz SSL.
 
-"Derivative Work" means any work based upon, derived from, modified from, or incorporating a substantial portion of the Software.
+1.5. "Independent Infrastructure" means any server, virtual private server, dedicated server, cloud environment, private network, or other computing environment owned, leased, or lawfully controlled by the Licensee.
 
-"Commercial Use" means using the authorized functionality of the Software in connection with business activities, professional services, or revenue-generating operations.
+1.6. "Derivative Work" means any modified, adapted, translated, transformed, or otherwise altered version of the original Software or a substantial portion of it.
+
+1.7. "Independent Product" means a separate software application, platform, service, or product independently developed by the Licensee that integrates with, communicates with, incorporates, or utilizes the Software.
+
+1.8. "Generated Outputs" means certificates, configurations, files, reports, data, records, and other results generated, issued, processed, or managed through the Software.
+
+1.9. "Commercial Use" means any use of the Software, its functionality, or its Generated Outputs in connection with business activities, professional services, commercial products, or revenue-generating operations.
+
+1.10. "Standalone Distribution" means selling, sublicensing, publishing, or making the Software available as an independent software product rather than as an authorized component of an Independent Product.
 
 2. SOURCE CODE AVAILABILITY
 
-Hormoz SSL makes its source code publicly available for transparency, inspection, security review, and educational reference.
+2.1. The source code of Hormoz SSL is made publicly accessible for transparency, inspection, security review, and educational reference.
 
-Public availability of the source code does not mean that the Software is released as open-source software or that unrestricted rights are granted to the public.
+2.2. Public availability of the source code does not constitute a transfer of ownership or an unrestricted grant of intellectual property rights.
 
-Access to the source code does not transfer ownership or grant permission to modify, reproduce, distribute, sublicense, sell, or independently operate the Software.
+2.3. The Software is distributed under this proprietary Source-Available License and is not represented as an OSI-approved Open Source software license.
 
-Except for the limited rights expressly granted under this License, all rights are reserved by the Licensor.
+2.4. All rights not expressly granted under this License remain reserved by the Licensor or their respective rights holders.
 
-3. LICENSE GRANT
+2.5. Access to, inspection of, or downloading the source code does not independently authorize modification, standalone resale, sublicensing, or unauthorized redistribution.
 
-Subject to the terms and conditions of this License, the Licensor grants the Licensee a limited, non-exclusive, non-transferable, non-sublicensable license to:
+3. GRANT OF LICENSE
 
-a. Access and inspect publicly available source code.
+Subject to compliance with this License, the Licensor grants the Licensee a worldwide, non-exclusive, royalty-free, non-transferable, and non-sublicensable license to:
 
-b. Access and use the Software through the Official Infrastructure.
+a. Access and inspect the publicly available source code.
 
-c. Utilize the authorized features and functionality provided by Hormoz SSL.
+b. Download and install the Software.
 
-d. Use the authorized services for personal, educational, professional, organizational, and commercial purposes.
+c. Execute and operate the Software on Independent Infrastructure.
 
-e. Provide services to customers and generate revenue through the permitted use of the official Software functionality.
+d. Use the Software for personal, educational, professional, organizational, and commercial purposes.
 
-This License does not grant ownership of the Software or the right to independently deploy, modify, distribute, or commercially exploit the Software itself.
+e. Generate, issue, process, manage, and distribute Generated Outputs.
 
-4. PERMITTED COMMERCIAL USE
+f. Sell Generated Outputs and provide related commercial services.
 
-Commercial use of the authorized functionality of Hormoz SSL is permitted without requiring a separate software licensing fee solely for such permitted use.
+g. Integrate the Software into Independent Products under the conditions of this License.
 
-The Licensee may:
+h. Develop, maintain, modify, distribute, and commercially sell independently developed components and products that utilize the Software.
 
-a. Operate a business using the official services.
+i. Operate the Software in development, testing, staging, and production environments.
 
-b. Provide products or services to customers through authorized functionality.
+j. Create operational copies strictly necessary for installation, execution, backup, and disaster recovery.
 
-c. Charge customers for services, support, or other legitimate business activities.
+No ownership of the original Software is transferred to the Licensee.
 
-d. Generate revenue through the use of the Official Infrastructure.
+4. INDEPENDENT DEPLOYMENT AND SELF-HOSTING
 
-e. Integrate authorized services into their business workflows, subject to the applicable technical and service conditions.
+4.1. The Licensee is expressly permitted to install, deploy, host, and operate the Software on Independent Infrastructure.
 
-However, commercial permission does not include the right to sell, resell, sublicense, distribute, or offer the Software itself as an independent product.
+4.2. Permitted deployment environments include:
 
-Access to the Official Infrastructure may be subject to separate subscription fees, service charges, usage limits, and additional terms of service.
+a. Personal servers.
 
-5. RESTRICTIONS ON MODIFICATION
+b. Virtual private servers (VPS).
 
-Unless prior written authorization is obtained from the Licensor, the Licensee is strictly prohibited from:
+c. Dedicated servers.
 
-a. Modifying, altering, adapting, translating, or transforming the Software.
+d. Private cloud environments.
 
-b. Creating Derivative Works based on the Software.
+e. Public cloud platforms.
 
-c. Removing, replacing, or modifying original source code components.
+f. On-premises infrastructure.
 
-d. Creating modified builds, custom editions, or alternative releases.
+g. Infrastructure owned or operated by the Licensee's customers.
 
-e. Publishing or distributing modified versions of the Software.
+4.3. Independent operation does not require a connection to, authorization from, or operational dependency on Hormoz SSL's Official Infrastructure.
 
-f. Circumventing technical restrictions for the purpose of operating modified or unauthorized versions.
+4.4. The Licensee may operate multiple independent deployments, subject to the restrictions of this License and applicable law.
 
-These restrictions apply to both private and public modifications, except to the extent that applicable law expressly prohibits such restrictions.
+4.5. The Licensee is responsible for infrastructure expenses, security, maintenance, backups, configuration, availability, and operational management of their deployments.
 
-6. RESTRICTIONS ON DISTRIBUTION AND REDISTRIBUTION
+4.6. The Licensor does not guarantee compatibility with every hosting environment or third-party service.
 
-Without prior written authorization from the Licensor, the Licensee shall not:
+5. COMMERCIAL USE AND REVENUE GENERATION
 
-a. Reproduce or redistribute the Software or any substantial portion thereof.
+5.1. Commercial use of the Software is expressly permitted.
 
-b. Publish copies, mirrors, forks, or alternative repositories containing unauthorized copies of the Software.
+5.2. The Licensee may use the Software to establish, operate, and manage commercial businesses and revenue-generating services.
 
-c. Sell, resell, rent, lease, sublicense, or otherwise commercially distribute the Software.
+5.3. Permitted commercial activities include, without limitation:
 
-d. Provide the Software or its source code as a downloadable product or independent service.
+a. Providing SSL/TLS certificate issuance services.
 
-e. Transfer or grant third parties rights to use the Software beyond the rights expressly permitted by this License.
+b. Selling certificates generated through an authorized deployment of the Software.
 
-f. Create or distribute competing products derived from unauthorized use of the Software.
+c. Charging customers for certificate issuance, renewal, installation, configuration, and management.
 
-g. Repackage or rebrand the Software as another product.
+d. Offering subscription-based certificate services.
 
-Public access to an official Hormoz SSL repository does not grant permission to create unauthorized copies or redistribute its contents.
+e. Providing automated certificate management services.
 
-7. OFFICIAL INFRASTRUCTURE REQUIREMENT
+f. Offering hosting, infrastructure, and technical support services.
 
-The Software is designed to operate through the Official Infrastructure.
+g. Developing commercial applications that utilize the Software.
 
-Production operation and use of the Software are permitted only through infrastructure operated or explicitly authorized by Hormoz SSL.
+h. Selling Independent Products that incorporate or communicate with the Software.
 
-The Licensee shall not:
+i. Charging licensing fees, subscription fees, service fees, or other commercial charges for independently developed products and services.
 
-a. Independently deploy or operate the Software in a production environment.
+5.4. No royalty, revenue-sharing payment, or commercial licensing fee is owed to Hormoz SSL solely because the Licensee uses the Software commercially or generates revenue from its Generated Outputs.
 
-b. Establish unauthorized self-hosted instances of the Software.
+5.5. Commercial use permission does not grant permission to sell or distribute the Software itself as a standalone product.
 
-c. Replace official backend services, APIs, or authentication systems with unauthorized alternatives.
+5.6. The Licensee remains responsible for applicable taxes, business obligations, customer agreements, and legal requirements.
 
-d. Bypass infrastructure authentication, authorization, licensing, or access-control mechanisms.
+6. CERTIFICATES AND GENERATED OUTPUTS
 
-e. Use unauthorized credentials or access methods to obtain restricted services.
+6.1. The Licensee is expressly permitted to generate, issue, manage, sell, distribute, and commercially provide certificates and other Generated Outputs produced through the Software.
 
-f. Interfere with the security, integrity, availability, or normal operation of the Official Infrastructure.
+6.2. The Licensee may operate an independent certificate-related business using their own deployment of Hormoz SSL.
 
-Hormoz SSL reserves the right to implement authentication requirements, technical limitations, service policies, and infrastructure changes necessary for the operation and protection of its services.
+6.3. The Licensee may charge customers for:
 
-8. INTELLECTUAL PROPERTY RIGHTS
+a. Certificate issuance.
 
-All intellectual property rights in the Software remain with the Licensor or their respective rights holders.
+b. Certificate renewal.
 
-These rights include, but are not limited to:
+c. Certificate installation.
+
+d. Certificate configuration.
+
+e. Certificate monitoring.
+
+f. Certificate management.
+
+g. Automated certificate lifecycle services.
+
+h. Other services associated with Generated Outputs.
+
+6.4. The Licensee may incorporate Generated Outputs into their own products, platforms, applications, and commercial services.
+
+6.5. Generated Outputs are not considered standalone copies of the Software merely because they were produced through the Software.
+
+6.6. This License does not claim ownership of customer data or independently generated materials merely because they are processed by the Software.
+
+6.7. The Licensee is responsible for ensuring that certificate issuance and distribution comply with applicable certificate authority requirements, domain validation procedures, security standards, and relevant laws.
+
+6.8. Nothing in this License independently grants the Licensee certificate authority status, root certificate authority privileges, or the right to issue publicly trusted certificates without the required authorization and technical trust arrangements.
+
+7. INTEGRATION INTO INDEPENDENT PRODUCTS
+
+7.1. The Licensee may incorporate, embed, bundle, or integrate the unmodified Software into Independent Products.
+
+7.2. The Licensee may develop and commercially distribute Independent Products that use or depend on Hormoz SSL.
+
+7.3. Such Independent Products may be:
+
+a. Commercial or non-commercial.
+
+b. Proprietary or open-source.
+
+c. Free, paid, subscription-based, or enterprise-oriented.
+
+d. Distributed under a separate license selected by the Licensee.
+
+7.4. The Licensee may sell, license, rent, host, distribute, and commercially operate their Independent Products without owing royalties to Hormoz SSL solely because those products utilize the Software.
+
+7.5. The Licensee may create custom interfaces, dashboards, workflows, integrations, business logic, and other original components around the Software.
+
+7.6. The Licensee retains ownership of original code and intellectual property independently developed by the Licensee, subject to the rights of Hormoz SSL and third-party rights holders.
+
+7.7. The Licensee is not required to publish the source code of their independently developed components solely because they integrate with the Software.
+
+7.8. The Licensee shall not claim ownership of the original Hormoz SSL components incorporated into an Independent Product.
+
+8. DISTRIBUTION AS AN INTEGRATED COMPONENT
+
+8.1. Notwithstanding the restrictions on standalone redistribution, the Licensee is permitted to reproduce and distribute unmodified copies of the Software as an integrated component of an Independent Product.
+
+8.2. Such distribution is permitted only under the following conditions:
+
+a. The original Software components must remain unmodified.
+
+b. The Software must be included as part of a larger Independent Product or as a necessary component of that product.
+
+c. The Software must not be offered as a separately marketed or independently resold product.
+
+d. All original copyright notices, ownership notices, and license references must be preserved.
+
+e. A copy of this License must accompany distributed copies of the Software.
+
+f. The Licensee must clearly distinguish their own product and branding from the original Hormoz SSL Software.
+
+g. The Licensee must not claim that Hormoz SSL officially endorses or supports their Independent Product unless such authorization exists.
+
+8.3. The Licensee may distribute their Independent Product under their own commercial or open-source license, provided that the original Hormoz SSL component remains subject to this License and applicable third-party licenses.
+
+8.4. Recipients of an integrated product do not automatically receive rights to independently extract, modify, resell, or redistribute the Hormoz SSL component.
+
+8.5. The permissions in this section do not authorize standalone distribution of the Software.
+
+9. RESTRICTIONS ON THE ORIGINAL SOFTWARE
+
+Except where expressly authorized in writing by the Licensor or required by applicable law, the Licensee shall not:
+
+a. Modify, alter, adapt, translate, or create Derivative Works of the original Software.
+
+b. Publish or distribute modified versions of the original Software.
+
+c. Sell, resell, sublicense, rent, or lease the Software as a standalone product.
+
+d. Publish unauthorized copies, mirrors, or repositories containing the Software.
+
+e. Repackage the original Software as an independently owned product.
+
+f. Remove, conceal, or misrepresent original copyright or ownership notices.
+
+g. Claim ownership of the original Software or its intellectual property.
+
+h. Circumvent technical security measures for unauthorized access or use.
+
+i. Use the original Software in a manner that violates applicable law.
+
+9.1. The restrictions in this section do not prohibit the development, modification, sale, or distribution of Independent Products or original components as expressly permitted under Sections 5, 6, 7, and 8.
+
+10. INTELLECTUAL PROPERTY RIGHTS
+
+10.1. The original Software and all intellectual property rights associated with it remain the property of the Licensor or their respective rights holders.
+
+10.2. Such rights include:
 
 a. Original source code and executable code.
 
-b. Software architecture and implementation.
+b. Software architecture and original implementation.
 
-c. Original interfaces, layouts, and visual designs.
+c. Original interfaces and visual designs.
 
 d. Documentation and technical materials.
 
-e. Original graphics, assets, and branding materials.
+e. Original graphics, assets, and branding.
 
 f. Original databases, schemas, and configurations.
 
-No ownership, assignment, or transfer of intellectual property rights is granted to the Licensee under this License.
+10.3. No ownership, assignment, or transfer of the original Software's intellectual property is granted under this License.
 
-9. TRADEMARKS AND BRAND IDENTITY
+10.4. The Licensee retains ownership of their independently developed code, products, designs, and original intellectual property.
 
-The names "Hormoz SSL", "Hormoz", their associated logos, trademarks, service marks, visual identities, and branding materials are protected assets of their respective owners.
+10.5. Nothing in this License grants the Licensor ownership of the Licensee's independent products or customer relationships.
 
-Nothing in this License grants permission to use these trademarks or branding materials independently.
+11. TRADEMARKS AND BRAND IDENTITY
 
-The Licensee shall not:
+11.1. The names "Hormoz SSL", "Hormoz", associated logos, trademarks, service marks, and official brand identity are reserved to their respective owners.
 
-a. Claim ownership of Hormoz SSL or its branding.
+11.2. This License does not grant an unrestricted trademark license.
 
-b. Present an unauthorized product or service as an official Hormoz SSL product.
+11.3. The Licensee may accurately identify Hormoz SSL as a component or dependency of an Independent Product.
 
-c. Use the brand in a misleading manner.
+11.4. The Licensee shall not:
 
-d. Remove or conceal original copyright, trademark, or ownership notices.
+a. Claim to be the official publisher or owner of Hormoz SSL.
 
-e. Imply an official partnership, endorsement, or affiliation without authorization.
+b. Falsely imply endorsement, partnership, or affiliation.
 
-10. THIRD-PARTY SOFTWARE AND COMPONENTS
+c. Use Hormoz SSL branding in a misleading manner.
 
-The Software may include or depend on third-party libraries, frameworks, packages, or other components.
+d. Remove or falsify original ownership notices.
 
-Such components remain subject to their respective copyright notices and license agreements.
+11.5. The Licensee may use their own independent product name, logo, branding, and visual identity.
 
-This License applies only to materials for which the Licensor owns or controls the necessary rights.
+12. THIRD-PARTY SOFTWARE AND COMPONENTS
 
-Nothing in this License shall override, restrict, or revoke rights granted to recipients under applicable third-party licenses.
+12.1. The Software may include or depend on third-party libraries, frameworks, packages, and other components.
 
-Where a third-party license grants rights that differ from this License, that third-party license shall govern the relevant component.
+12.2. Such components remain subject to their respective copyright notices and license agreements.
 
-11. SECURITY AND ACCEPTABLE USE
+12.3. This License applies only to materials for which the Licensor owns or controls the necessary rights.
 
-The Licensee shall not use the Software or Official Infrastructure to:
+12.4. Nothing in this License shall override, restrict, or revoke rights granted to recipients under applicable third-party licenses.
+
+12.5. Where a third-party license conflicts with this License, the applicable third-party license shall govern the relevant component.
+
+12.6. The Licensee is responsible for reviewing applicable third-party licensing obligations before redistributing an Independent Product.
+
+13. SECURITY AND ACCEPTABLE USE
+
+13.1. The Licensee shall use the Software in compliance with applicable laws and regulations.
+
+13.2. The Licensee shall not use the Software to:
 
 a. Conduct unlawful activities.
 
 b. Obtain unauthorized access to systems, networks, or data.
 
-c. Disrupt, damage, overload, or interfere with services.
+c. Disrupt, damage, or interfere with systems and services.
 
-d. Exploit vulnerabilities for unauthorized purposes.
+d. Distribute malicious code.
 
-e. Distribute malicious code or conduct harmful activities.
+e. Violate the privacy or legal rights of others.
 
-f. Violate the privacy, security, or legal rights of others.
+f. Conduct unauthorized security attacks.
 
-The Licensee is responsible for ensuring that their use of the Software complies with applicable laws and regulations.
+13.3. The Licensee is responsible for securing their own deployments, credentials, infrastructure, customer data, and operational environments.
 
-12. TERMINATION
+14. TERMINATION
 
-This License remains effective while the Licensee complies with its terms.
+14.1. This License remains effective while the Licensee complies with its terms.
 
-Any material violation of this License may result in termination of the rights granted to the Licensee, subject to applicable law.
+14.2. A material violation of this License may result in termination of the rights granted to the Licensee, subject to applicable law.
 
-Upon termination, the Licensee must immediately cease activities that rely on the terminated rights and discontinue unauthorized use of the Software.
+14.3. Upon termination, the Licensee must cease activities that rely on the terminated rights and discontinue unauthorized use of the Software.
 
-Termination does not affect provisions that by their nature are intended to survive termination.
+14.4. Termination does not automatically transfer ownership of any Independent Product to the Licensor.
 
-13. DISCLAIMER OF WARRANTY
+14.5. Rights that cannot legally be terminated remain unaffected.
 
-THE SOFTWARE AND OFFICIAL INFRASTRUCTURE ARE PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS, IMPLIED, OR STATUTORY.
+15. DISCLAIMER OF WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS, IMPLIED, OR STATUTORY.
 
 TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR DISCLAIMS ALL IMPLIED WARRANTIES, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT.
 
-THE LICENSOR DOES NOT WARRANT THAT THE SOFTWARE OR SERVICES WILL BE UNINTERRUPTED, ERROR-FREE, SECURE, OR CONTINUOUSLY AVAILABLE.
+THE LICENSOR DOES NOT GUARANTEE THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, SECURE, OR COMPATIBLE WITH ALL SYSTEMS.
 
-14. LIMITATION OF LIABILITY
+16. LIMITATION OF LIABILITY
 
-TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR EXEMPLARY DAMAGES, INCLUDING LOSS OF PROFITS, DATA, BUSINESS OPPORTUNITIES, OR SERVICE AVAILABILITY.
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSOR SHALL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR EXEMPLARY DAMAGES, INCLUDING LOSS OF PROFITS, DATA, BUSINESS OPPORTUNITIES, OR SERVICE AVAILABILITY.
 
-THE LICENSOR SHALL NOT BE RESPONSIBLE FOR DAMAGES ARISING FROM UNAUTHORIZED MODIFICATIONS, UNAUTHORIZED DEPLOYMENTS, MISUSE, OR OPERATION OUTSIDE THE OFFICIAL INFRASTRUCTURE.
+THE LICENSOR SHALL NOT BE RESPONSIBLE FOR DAMAGES RESULTING FROM UNAUTHORIZED MODIFICATIONS, MISUSE, IMPROPER CONFIGURATION, OR INSECURE DEPLOYMENTS.
 
 NOTHING IN THIS SECTION EXCLUDES OR LIMITS LIABILITY THAT CANNOT LAWFULLY BE EXCLUDED OR LIMITED.
 
-15. LICENSE VERSIONS AND UPDATES
+17. LICENSE VERSIONS AND UPDATES
 
-The Licensor may publish new versions of this License.
+17.1. The Licensor may publish new versions of this License.
 
-Each release of the Software shall identify the License version applicable to that release.
+17.2. Each release of the Software shall identify the applicable License version.
 
-Unless expressly stated otherwise, new versions of this License shall apply to releases distributed under those versions and shall not automatically replace the terms governing previously distributed releases.
+17.3. Unless expressly stated otherwise, a new License version shall apply to releases distributed under that version and shall not automatically replace the terms governing previously distributed releases.
 
-16. GOVERNING LAW
+17.4. No amendment shall retroactively remove rights already granted to recipients, except where permitted by applicable law.
 
-This License shall be governed by the laws of [Applicable Jurisdiction], without regard to its conflict-of-law principles.
+18. APPLICABLE LAW
 
-Any dispute arising from or relating to this License shall be subject to the jurisdiction of the competent courts of [Applicable Jurisdiction], subject to mandatory applicable laws.
+This License is subject to applicable laws.
 
-17. SEVERABILITY
+Nothing in this License shall exclude or limit any rights or obligations that cannot legally be excluded or limited under applicable law.
+
+19. SEVERABILITY
 
 If any provision of this License is determined to be invalid, unlawful, or unenforceable, the remaining provisions shall remain in full force and effect.
 
 Any invalid provision shall be interpreted or limited to the minimum extent necessary to make it enforceable, where legally permitted.
 
-18. NO WAIVER
+20. NO WAIVER
 
 Failure or delay by the Licensor to exercise any right or remedy under this License shall not constitute a waiver of that right or remedy.
 
 Any waiver must be expressly provided in writing by the Licensor.
 
-19. ENTIRE AGREEMENT
+21. ENTIRE AGREEMENT
 
 This License constitutes the agreement governing access to and use of the Software, unless supplemented by a separate written agreement.
 
-Any additional permissions or exceptions must be expressly authorized in writing by the Licensor.
+Any additional permissions, exceptions, or commercial arrangements must be expressly authorized in writing by the Licensor.
 
-20. CONTACT AND LICENSING PERMISSIONS
+22. LICENSING AND CONTACT
 
-For licensing inquiries, commercial authorization, exceptions, or other legal matters, contact:
+For licensing questions, permissions, or inquiries concerning Hormoz SSL, refer to the official project repository where this License is distributed.
+
+Any additional permissions or exceptions must be granted in writing by the Licensor.
 
 All rights not expressly granted under this License are reserved.
 
