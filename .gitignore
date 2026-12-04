@@ -30,3 +30,10 @@ __pycache__/
 *.log
 .DS_Store
 tsconfig.tsbuildinfo
+
+# Build artifacts
+*.exe
+hormoz-ssl
+hz-admin
+hz-unseal
+backend/cmd/hormoz-api/dist/

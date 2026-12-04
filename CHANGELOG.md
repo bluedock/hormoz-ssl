@@ -2,7 +2,72 @@
 
 All notable changes to Hormoz SSL will be documented in this file.
 
-## [Unreleased]
+## [Unreleased] - Security Audit Remediation
+
+### Security fixes
+- **Session cookies:** the dashboard now uses an HttpOnly `hormoz_session`
+  cookie instead of `localStorage`; cookie-authenticated state-changing requests
+  require `X-Requested-With: XMLHttpRequest` (CSRF defence).
+- **Session revocation:** logout now revokes the server-side session and clears
+  the cookie; revocation checks the JWT `sid` claim (the previous check was
+  dead code).
+- **Password reset:** confirm flow uses an atomic single-use claim and rejects
+  inactive users; reset tokens are no longer returned by the API unless
+  `HORMOZ_DEV_RESET_TOKEN=true` (development only).
+- **MFA:** challenges are claimed atomically and released on a wrong code;
+  enrolment requires re-authentication when MFA is already enabled; status and
+  MFA state are re-checked on verification; all sessions are revoked after a
+  change.
+- **TOTP:** fixed the verification window (`-Skew..+Skew`) and added tests.
+- **EAB:** single-use bindings are claimed atomically (no TOCTOU); the proxy
+  only checks `new-account`.
+- **API keys:** scopes are intersected at creation and re-checked against the
+  owner's current role at authentication.
+- **Authorization:** fixed the ACME account IDOR check and bound SSH
+  principals to the calling user (admin `*` only for other users).
+- **Certificate profiles:** removed a shared mutable profile field that caused a
+  race; the profile is now passed explicitly.
+- **Keyring:** the software backend now uses the derived secret (not an empty
+  string), persists a stable Argon2id salt, and the PKCS#11 backend uses
+  encrypt-then-MAC with a token-derived HMAC key (padding oracle closed).
+- **CRL:** numbers are monotonically increasing (were constant `1`); a missing
+  CA token is an error instead of an empty signed CRL; negative `max-age` is
+  clamped.
+- **Panics:** guarded short response bodies in the SSH agent, DNS provider and
+  `hz-ssh-agent`.
+- **Logging:** DNS-01 key authorizations are no longer logged at Info.
+- **Rate limiting:** fixed the first-request bypass and removed a no-op
+  "per-API-key" bucket that gave false assurance; reset endpoints are limited.
+
+### Installer and scripts
+- `frontend/public/install.sh`: mandatory `HORMOZ_CA_FINGERPRINT` pin; input
+  allowlisting; quoted heredoc for the generated renewal script (removed a root
+  RCE); safe file removal instead of `rm -rf`.
+- `install-universal.sh`: mandatory checksum verification; logs go to stderr;
+  the admin password is no longer printed.
+- `install.sh`: `.env` created with `umask 077` and `chmod 600`; bootstrap
+  password not printed.
+- `ca/init-root.sh`: the intermediate key has its own passphrase (no shared
+  root passphrase). `ca/init-intermediate.sh`: `0700` work dirs, `0600`
+  password files, validated `HORMOZ_CA_DNS`.
+- `scripts/restore.sh`: validates the scratch DB name and uses
+  `tar --no-absolute-names`. `scripts/backup.sh`: honest CBC warning.
+  `scripts/security-scan.sh`: fixed the broken secret check and now exits
+  non-zero on failures.
+- `scripts/*.sh`: use `--cacert` instead of `-k`, send bodies on stdin, and
+  `hz-unseal -` reads from stdin so secrets never appear in argv.
+
+### Build and packaging
+- `CGO_ENABLED=0` builds work (build tags + PKCS#11 stub).
+- `build.sh` now copies `frontend/dist` into `backend/cmd/hormoz-api/dist`
+  before building, so the embedded dashboard is never stale.
+- Removed leaked files from the working tree and added `.gitignore` entries:
+  `.admin-totp-*`, `.state/`, `deployment/caddy/certs/*.crt`.
+
+### Documentation
+- Rewrote `README.md` to match the implementation and added an honest
+  feature-status and known-limitations section.
+- Corrected false claims in `SECURITY_AUDIT.md`.
 
 ## [1.0.0] - 2026-12-02 - Security Hardening & Local-First Architecture
 
@@ -14,12 +79,12 @@ All notable changes to Hormoz SSL will be documented in this file.
 - **JWT with session tracking** - Embedded session IDs, server-side validation via database
 - **Session revocation** - Automatic revocation on password change, MFA disable, admin action
 - **Max concurrent sessions** - Configurable limit (default 10), oldest session revoked when exceeded
-- **HttpOnly cookie ready** - Architecture supports HttpOnly cookies (frontend uses localStorage for SPA compatibility)
+- **HttpOnly cookie ready** - Superseded in the unreleased security audit: the dashboard now uses an HttpOnly cookie (no localStorage)
 
 #### Rate Limiting
 - **Global rate limiting** - Token bucket per IP (configurable RPS/burst)
 - **Per-endpoint limits** - Stricter limits for auth endpoints (/login, /mfa/verify, /password)
-- **Per-API-key limits** - Separate token bucket for API key authentication
+- **Per-API-key limits** - Not implemented: removed in the unreleased audit (keys share global/per-endpoint buckets)
 - **Automatic cleanup** - Expired entries removed periodically
 
 #### Transport Security

@@ -69,7 +69,9 @@ jobs:
         working-directory: frontend
       - name: No test harnesses in the public web root
         run: |
-          if find dist -type f \( -name '*_test.py' -o -name 'install.sh' \) | grep -q .; then
+          # install.sh and hormoz_acme_client.py are intentional public
+          # onboarding assets. Only debug/test harnesses are forbidden.
+          if find dist -type f \( -name '*_test.py' -o -name '*_debug*' -o -name 'hz_*test*' \) | grep -q .; then
             echo "test/debug files must not be served from the dashboard" >&2
             exit 1
           fi

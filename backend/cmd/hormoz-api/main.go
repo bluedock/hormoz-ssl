@@ -1,7 +1,5 @@
 package main
 
-//go:generate go run github.com/embedmd/embedmd -d ../../../frontend/dist
-
 // Hormoz SSL - A modern, secure, private Certificate Authority platform
 // Copyright (C) 2024 Hormoz SSL Contributors
 //

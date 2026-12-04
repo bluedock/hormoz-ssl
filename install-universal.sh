@@ -280,7 +280,7 @@ print_summary() {
     echo ""
     echo -e "${YELLOW}${BOLD}Admin Credentials (SAVE THESE!):${NC}"
     echo -e "  Username: ${GREEN}admin${NC}"
-    echo -e "  Password: ${GREEN}$(grep HORMOZ_BOOTSTRAP_ADMIN_PASSWORD "${config_dir}/.env" | cut -d= -f2)${NC}"
+    echo -e "  Password: ${YELLOW}see ${config_dir}/CREDENTIALS.txt (mode 0600)${NC}"
     echo ""
     echo -e "${YELLOW}${BOLD}Quick Start:${NC}"
     echo -e "  ${GREEN}hormoz-ssl${NC}                    # Start server (foreground)"

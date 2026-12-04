@@ -38,10 +38,24 @@ if command -v node &> /dev/null && [ -d "$FRONTEND_DIR" ]; then
     cd "$BACKEND_DIR"
 fi
 
+# The binary embeds backend/cmd/hormoz-api/dist. Copy the freshly built
+# frontend there so the release never ships a stale or missing dashboard.
+if [ -d "$FRONTEND_DIR/dist" ]; then
+    echo -e "${GREEN}Embedding frontend...${NC}"
+    rm -rf "$BACKEND_DIR/cmd/hormoz-api/dist"
+    mkdir -p "$BACKEND_DIR/cmd/hormoz-api/dist"
+    cp -R "$FRONTEND_DIR/dist/." "$BACKEND_DIR/cmd/hormoz-api/dist/"
+else
+    echo -e "${RED}frontend/dist is missing; refusing to build a binary without the dashboard.${NC}"
+    exit 1
+fi
+
 # Build the binary (frontend is embedded via go:embed in main.go)
 echo -e "${GREEN}Building backend binary...${NC}"
 cd "$BACKEND_DIR"
-CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=$(git describe --tags --always --dirty 2>/dev/null || echo 'dev')" -o "$PROJECT_ROOT/hormoz-ssl" ./cmd/hormoz-api
+# CGO is only needed for PKCS#11 hardware tokens. Default to a static,
+# portable build; set CGO_ENABLED=1 to include the PKCS#11 backend.
+CGO_ENABLED="${CGO_ENABLED:-0}" go build -ldflags="-s -w -X main.version=$(git describe --tags --always --dirty 2>/dev/null || echo 'dev')" -o "$PROJECT_ROOT/hormoz-ssl" ./cmd/hormoz-api
 
 # Build admin CLI
 go build -ldflags="-s -w" -o "$PROJECT_ROOT/hz-admin" ./cmd/hz-admin
