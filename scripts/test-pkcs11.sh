@@ -9,7 +9,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 PASS=0
 FAIL=0
@@ -31,9 +31,12 @@ OBJECTS="$(docker compose exec -T api sh -c \
 contains "the token holds an AES key" "AES length 32" "$OBJECTS"
 contains "the key is not extractable" "never extractable" "$OBJECTS"
 
-docker compose exec -T api sh -c \
-  'pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --list-slots 2>&1' | grep -q "token initialized" \
-  && pass "the token is reachable" || fail "the token is reachable" "no initialized token"
+if docker compose exec -T api sh -c \
+  'pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --list-slots 2>&1' | grep -q "token initialized"; then
+  pass "the token is reachable"
+else
+  fail "the token is reachable" "no initialized token"
+fi
 
 # --- the values ------------------------------------------------------------
 SEALED="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${POSTGRES_DB:-hormoz_ssl}" -t -A -c \
@@ -71,6 +74,12 @@ else:
     print(json.loads(raw).get("alg", "none"))
 PY
 )"
+# The one-time password secret must be stored sealed, never as plaintext.
+if [ -n "$ADMIN_ALG" ] && [ "$ADMIN_ALG" != "none" ]; then
+  pass "the administrator secret is sealed at rest ($ADMIN_ALG)"
+else
+  fail "the administrator secret is sealed at rest" "stored in plaintext"
+fi
 OPENED_ADMIN="$(docker compose exec -T api hz-unseal "$ADMIN_SECRET" 2>&1 | head -c 32)"
 if [ -n "$OPENED_ADMIN" ] && [ "${#OPENED_ADMIN}" -ge 32 ]; then
   pass "a value that was sealed by the software backend opens"
@@ -99,9 +108,11 @@ ID="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${P
 if [ -n "$ID" ]; then
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${POSTGRES_DB:-hormoz_ssl}" -t -A -c \
     "SELECT certificate_pem FROM certificates WHERE id=$ID;" | sed 's/^ *//' > "$WORK/leaf.pem"
-  openssl verify -CAfile ca/public/root_ca.crt -untrusted ca/public/intermediate_ca.crt "$WORK/leaf.pem" >/dev/null 2>&1 \
-    && pass "the issued certificate verifies against the Root CA" \
-    || fail "the issued certificate verifies against the Root CA" "the verification failed"
+  if openssl verify -CAfile ca/public/root_ca.crt -untrusted ca/public/intermediate_ca.crt "$WORK/leaf.pem" >/dev/null 2>&1; then
+    pass "the issued certificate verifies against the Root CA"
+  else
+    fail "the issued certificate verifies against the Root CA" "the verification failed"
+  fi
 fi
 
 printf '\n===================================================\n'

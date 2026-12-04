@@ -9,7 +9,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 DOMAIN="${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}"
 CERT="$ROOT/deployment/caddy/certs/$DOMAIN.crt"

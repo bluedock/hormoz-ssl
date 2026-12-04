@@ -11,7 +11,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 API="https://ca.hormoz-ssl.local:9443"
 DOMAIN="ca.hormoz-ssl.local"
@@ -27,7 +27,7 @@ check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected '$2', got
 jqv() { python3 -c "import sys,json;d=json.load(sys.stdin);print(eval('d'+sys.argv[1]))" "$1" 2>/dev/null; }
 
 wait_healthy() {
-  for i in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     healthy=$(docker compose ps --format '{{.Health}}' 2>/dev/null | grep -c '^healthy$' || true)
     total=$(docker compose ps --format '{{.Service}}' 2>/dev/null | wc -l)
     if [ "$healthy" -eq "$total" ] && [ "$total" -gt 0 ]; then return 0; fi
@@ -115,7 +115,7 @@ check "the restart policy is 'always'" "always" "$POLICY"
 
 # The API must still answer after everything above.
 API_STATE=""
-for i in $(seq 1 12); do
+for _ in $(seq 1 12); do
   API_STATE="$(docker compose ps api --format '{{.Status}}' 2>/dev/null)"
   case "$API_STATE" in
     *"healthy"*) break ;;

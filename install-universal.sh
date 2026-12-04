@@ -88,7 +88,6 @@ get_latest_version() {
 download_binary() {
     local file="${BINARY_NAME}-${PLATFORM}"
     local url="${DOWNLOAD_BASE}/${VERSION}/${file}"
-    local checksum_url="${url}.sha256"
     local tmpdir
     tmpdir="$(mktemp -d)" || die "Could not create a temporary directory"
     local outfile="${tmpdir}/${file}"
@@ -134,13 +133,14 @@ setup_config() {
     if [[ ! -f "${config_dir}/.env" ]]; then
         info "Creating configuration at ${config_dir}/.env..."
         
-        # Generate secure secrets
-        local jwt_secret=$(openssl rand -base64 48 | tr -d '\n')
-        local keyring_secret=$(openssl rand -base64 48 | tr -d '\n')
-        local admin_pass=$(openssl rand -base64 24 | tr -d '\n')
-        local bootstrap_pass=$(openssl rand -base64 24 | tr -d '\n')
-        local grafana_pass=$(openssl rand -base64 24 | tr -d '\n')
-        local stepca_pass=$(openssl rand -base64 24 | tr -d '\n')
+        # Generate secure secrets. Each value is declared first and assigned
+        # after, so a failure of openssl is not masked by `local`.
+        local jwt_secret keyring_secret bootstrap_pass grafana_pass stepca_pass
+        jwt_secret="$(openssl rand -base64 48 | tr -d '\n')"
+        keyring_secret="$(openssl rand -base64 48 | tr -d '\n')"
+        bootstrap_pass="$(openssl rand -base64 24 | tr -d '\n')"
+        grafana_pass="$(openssl rand -base64 24 | tr -d '\n')"
+        stepca_pass="$(openssl rand -base64 24 | tr -d '\n')"
         
         cat > "${config_dir}/.env" <<EOF
 # Hormoz SSL Configuration

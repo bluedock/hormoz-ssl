@@ -9,7 +9,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 DOMAIN="${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}"
 PORT="${HORMOZ_HTTPS_PORT:-9443}"
@@ -33,17 +33,26 @@ check "the CRL is served" "200" "$(cat "$WORK/code")"
 ISSUER="$(openssl crl -in "$WORK/crl.der" -inform DER -noout -issuer 2>/dev/null)"
 contains "the CRL carries the Intermediate CA as its issuer" "Hormoz SSL Intermediate CA" "$ISSUER"
 
-openssl crl -in "$WORK/crl.der" -inform DER -noout -verify -CAfile ca/public/intermediate_ca.crt \
-  >/dev/null 2>&1 && pass "the CRL signature verifies against the Intermediate CA" \
-  || fail "the CRL signature verifies against the Intermediate CA" "the verification failed"
+if openssl crl -in "$WORK/crl.der" -inform DER -noout -verify -CAfile ca/public/intermediate_ca.crt \
+  >/dev/null 2>&1; then
+  pass "the CRL signature verifies against the Intermediate CA"
+else
+  fail "the CRL signature verifies against the Intermediate CA" "the verification failed"
+fi
 
 COUNT="$(openssl crl -in "$WORK/crl.der" -inform DER -noout -text 2>/dev/null | grep -c 'Serial Number:')"
-[ "${COUNT:-0}" -gt 0 ] && pass "the CRL lists the revoked certificates ($COUNT)" \
-  || fail "the CRL lists the revoked certificates" "none found"
+if [ "${COUNT:-0}" -gt 0 ]; then
+  pass "the CRL lists the revoked certificates ($COUNT)"
+else
+  fail "the CRL lists the revoked certificates" "none found"
+fi
 
 "${CURL[@]}" -o "$WORK/crl.pem" "$API/api/v1/crl.pem" >/dev/null 2>&1
-openssl crl -in "$WORK/crl.pem" -noout -lastupdate >/dev/null 2>&1 \
-  && pass "the CRL in PEM parses" || fail "the CRL in PEM parses" "the parse failed"
+if openssl crl -in "$WORK/crl.pem" -noout -lastupdate >/dev/null 2>&1; then
+  pass "the CRL in PEM parses"
+else
+  fail "the CRL in PEM parses" "the parse failed"
+fi
 
 # --- the OCSP responder ----------------------------------------------------
 SERIAL_REVOKED="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${POSTGRES_DB:-hormoz_ssl}" -t -A -c \

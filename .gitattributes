@@ -1,0 +1,28 @@
+# Normalise text files so every checkout produces the same bytes.
+* text=auto
+
+# Shell scripts must stay LF: a CRLF script fails under `sh` and ShellCheck.
+*.sh text eol=lf
+
+# Go, TypeScript, YAML, Markdown and SQL are LF as well.
+*.go text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.py text eol=lf
+
+# Never touch binaries.
+*.png binary
+*.jpg binary
+*.ico binary
+*.zip binary
+*.exe binary
+*.pem binary
+*.der binary
+*.crt binary
+*.key binary

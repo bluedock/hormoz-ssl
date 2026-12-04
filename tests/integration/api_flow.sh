@@ -9,7 +9,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 API="https://ca.hormoz-ssl.local:9443"
 DOMAIN="ca.hormoz-ssl.local"
@@ -24,7 +24,6 @@ CURL=(curl -sk --resolve "${DOMAIN}:9443:127.0.0.1")
 
 admin_password="$(grep '^HORMOZ_BOOTSTRAP_ADMIN_PASSWORD=' .env | cut -d= -f2-)"
 jwt_secret="$(grep '^HORMOZ_JWT_SECRET=' .env | cut -d= -f2-)"
-
 say()  { printf '%s\n' "$*"; }
 pass() { PASS=$((PASS+1)); printf 'PASS  %s\n' "$1"; }
 fail() { FAIL=$((FAIL+1)); FAILURES+=("$1"); printf 'FAIL  %s\n     %s\n' "$1" "${2:-}"; }
@@ -86,6 +85,23 @@ login_token() {
 say "=== 1. Authentication ==="
 ADMIN_TOKEN="$(login_token admin "$admin_password")"
 if [ -n "$ADMIN_TOKEN" ]; then pass "admin login returns a token"; else fail "admin login returns a token" "no token"; fi
+
+# The session token must be signed with the secret that is configured for the
+# deployment: a token that verifies against a default or another secret would
+# mean the server signs with something other than HORMOZ_JWT_SECRET.
+TOKEN_SIGNED="$(printf '%s' "$ADMIN_TOKEN" | python3 -c '
+import base64, hashlib, hmac, json, sys
+token = sys.stdin.read().strip()
+secret = sys.argv[1].encode()
+parts = token.split(".")
+if len(parts) != 3:
+    print("malformed"); raise SystemExit
+def b64(b): return base64.urlsafe_b64decode(b + "=" * (-len(b) % 4))
+signing_input = (parts[0] + "." + parts[1]).encode()
+expected = hmac.new(secret, signing_input, hashlib.sha256).digest()
+print("ok" if hmac.compare_digest(expected, b64(parts[2])) else "bad")
+' "$jwt_secret")"
+check "the session token is signed with the configured secret" "ok" "$TOKEN_SIGNED"
 
 WRONG="$(login admin "definitely-not-the-password" | jqv '["error"]["code"]')"
 check "wrong password is rejected" "invalid_credentials" "$WRONG"
@@ -187,6 +203,22 @@ check "the SAN list matches the request exactly" "['$TEST_DOMAIN']" "$CERT_SANS"
 check_contains "the issuer identifies Hormoz SSL" "Hormoz SSL" "$CERT_ISSUER"
 check_not_contains "the issuer is not another CA" "Let's Encrypt" "$CERT_ISSUER"
 check_not_contains "the issuer is not another CA" "Lets Encrypt" "$CERT_ISSUER"
+
+# A certificate that is already expired when it is issued is useless and
+# usually points at a broken clock or a wrong validity window.
+NOT_AFTER_STATE="$(python3 -c '
+import sys
+from datetime import datetime, timezone
+raw = sys.argv[1].strip().replace("Z", "+00:00")
+try:
+    expires = datetime.fromisoformat(raw)
+except ValueError:
+    print("unparsable"); raise SystemExit
+if expires.tzinfo is None:
+    expires = expires.replace(tzinfo=timezone.utc)
+print("ok" if expires > datetime.now(timezone.utc) else "expired")
+' "$CERT_NOT_AFTER")"
+check "the issued certificate is valid when it leaves the CA" "ok" "$NOT_AFTER_STATE"
 
 # the leaf must verify against the Root CA
 printf '%s' "$ISSUE_JSON" > /tmp/hz_it_issue.json

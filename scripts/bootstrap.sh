@@ -82,7 +82,7 @@ echo "==> 4/4 start"
 docker compose up -d
 
 echo "    waiting for the services to become healthy"
-for i in $(seq 1 60); do
+for _ in $(seq 1 60); do
   healthy=$(docker compose ps --format '{{.Health}}' 2>/dev/null | grep -c '^healthy$' || true)
   total=$(docker compose ps --format '{{.Service}}' 2>/dev/null | wc -l)
   printf '\r    %s/%s healthy' "$healthy" "$total"

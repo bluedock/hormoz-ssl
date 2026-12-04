@@ -38,7 +38,6 @@ generate_secrets() {
     
     JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
     KEYRING_SECRET=$(openssl rand -base64 48 | tr -d '\n')
-    ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '\n')
     BOOTSTRAP_PASSWORD=$(openssl rand -base64 24 | tr -d '\n')
     
     echo -e "${GREEN}✓ Secrets generated${NC}"

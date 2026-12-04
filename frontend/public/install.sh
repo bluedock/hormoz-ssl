@@ -138,7 +138,6 @@ detect_system() {
 # cannot be tricked into trusting another authority.
 #
 ROOT_CA_URL="${CA_URL}/api/v1/ca/root.pem"
-BUNDLE_URL="${CA_URL}/api/v1/ca/bundle.pem"
 ROOT_CA_PATH="$OUTPUT_DIR/hormoz-root-ca.pem"
 
 fetch_root_ca() {
@@ -162,8 +161,8 @@ fetch_root_ca() {
   fi
 
   local expected actual
-  expected="$(printf '%s' "$HORMOZ_CA_FINGERPRINT" | tr -d ':' | tr 'A-Z' 'a-z')"
-  actual="$(openssl x509 -in "$tmp" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 | tr -d ':' | tr 'A-Z' 'a-z')"
+  expected="$(printf '%s' "$HORMOZ_CA_FINGERPRINT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+  actual="$(openssl x509 -in "$tmp" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
   if [ "$actual" != "$expected" ]; then
     rm -f "$tmp"
     fail "the Root CA fingerprint does not match the pinned fingerprint"

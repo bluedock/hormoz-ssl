@@ -8,7 +8,6 @@
 set -e
 
 BASE="${HORMOZ_API_BASE:-https://ca.hormoz-ssl.local:9443}"
-DOMAIN="${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}"
 METHOD="${1:-GET}"
 PATH_="${2:-/api/health}"
 BODY="${3:-}"

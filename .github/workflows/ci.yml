@@ -18,12 +18,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          # Must be a supported, patched Go release: govulncheck fails on the
+          # standard library itself when the toolchain is out of support.
+          go-version: "1.27.4"
           cache: true
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Vite 7 requires Node ^20.19 or >=22.12.
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Build embedded dashboard
@@ -44,7 +47,7 @@ jobs:
         working-directory: backend
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck ./...
         working-directory: backend
 
@@ -55,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install
@@ -83,6 +86,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate
+        # `docker compose config` interpolates required variables. CI supplies
+        # throw-away, obviously fake values so the file can be validated
+        # without ever committing or exposing a real secret.
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret-postgres
+          HORMOZ_JWT_SECRET: ci-only-not-a-real-secret-jwt-value-0000000000000000000000
+          HORMOZ_KEYRING_SECRET: ci-only-not-a-real-secret-keyring-value-000000000000000000
+          HORMOZ_BOOTSTRAP_ADMIN_PASSWORD: ci-only-not-a-real-secret-admin-000000000000
+          GRAFANA_ADMIN_PASSWORD: ci-only-not-a-real-secret-grafana-000000000000
         run: docker compose config --quiet
       - name: Shell scripts
         run: |

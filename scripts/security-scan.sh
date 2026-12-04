@@ -9,21 +9,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 FAILED=0
-
-run() {
-  local name="$1"; shift
-  echo ""
-  echo "=== $name ==="
-  if "$@"; then
-    echo "OK   $name"
-  else
-    echo "WARN $name (exit $?)"
-    FAILED=$((FAILED+1))
-  fi
-}
 
 # --- Go ---
 echo ""
@@ -76,10 +64,12 @@ check() {
 
 check "no CA private key is mounted into the API container" \
   bash -c '! grep -A20 "^  api:" docker-compose.yml | grep -qE "intermediate_ca_key|root_ca_key"'
+services_with_privileges="$(grep -c 'no-new-privileges:true' docker-compose.yml || true)"
+services_total="$(grep -c '^  [a-z-]*:$' docker-compose.yml || true)"
 check "every service declares no-new-privileges" \
-  bash -c 'test "$(grep -c "no-new-privileges:true" docker-compose.yml)" -ge "$(grep -c "^  [a-z-]*:$" docker-compose.yml)"'
-check "the .env file is not world readable" \
-  bash -c 'test "$(stat -c %a .env)" = "600"'
+  test "$services_with_privileges" -ge "$services_total"
+env_mode="$(stat -c %a .env 2>/dev/null || echo missing)"
+check "the .env file is not world readable" test "$env_mode" = "600"
 check "no secret is committed in .env.example" \
   bash -c '! grep -E "^[A-Z_]+=[^#[:space:]]{20,}$" .env.example | grep -v "CHANGE_ME"'
 check "the offline root directory is not mounted into any container" \

@@ -5,10 +5,11 @@
 # transparency log and the certificate profiles.
 #
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 BASE="${HORMOZ_CA_URL:-https://ca.hormoz-ssl.local:9443}"
-R="--resolve ca.hormoz-ssl.local:9443:127.0.0.1 -sk"
+# curl options are kept in an array so that word splitting never rewrites them.
+R=(--resolve ca.hormoz-ssl.local:9443:127.0.0.1 -sk)
 PASS=0
 FAIL=0
 
@@ -21,7 +22,7 @@ ADMIN_PASS=$(grep '^HORMOZ_BOOTSTRAP_ADMIN_PASSWORD=' .env | cut -d= -f2-)
 SECRET=$(cat /root/hormoz-ssl/.admin-totp-secret 2>/dev/null || echo "")
 
 # --- sign in ---------------------------------------------------------------
-LOGIN=$(curl $R -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' \
+LOGIN=$(curl "${R[@]}" -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' \
   -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASS\"}")
 TOKEN=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))')
 CHAL=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("challenge",""))')
@@ -38,7 +39,7 @@ v = (struct.unpack('>I', h[o:o+4])[0] & 0x7fffffff) % 1000000
 print(str(v).zfill(6))
 PY
 )
-  TOKEN=$(curl $R -X POST "$BASE/api/v1/auth/mfa/verify" -H 'Content-Type: application/json' \
+  TOKEN=$(curl "${R[@]}" -X POST "$BASE/api/v1/auth/mfa/verify" -H 'Content-Type: application/json' \
     -d "{\"challenge\":\"$CHAL\",\"code\":\"$CODE\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))')
 fi
 if [ -z "$TOKEN" ]; then
@@ -49,7 +50,7 @@ say "=== the administrator signed in ==="
 
 # --- 1. the certificate profiles -------------------------------------------
 say "=== 1. The certificate profiles ==="
-PROFILES=$(curl $R "$BASE/api/v1/profiles" -H "Authorization: Bearer $TOKEN")
+PROFILES=$(curl "${R[@]}" "$BASE/api/v1/profiles" -H "Authorization: Bearer $TOKEN")
 COUNT=$(echo "$PROFILES" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')
 if [ "$COUNT" -ge 6 ]; then pass "the profiles are served ($COUNT)"; else fail "the profiles are served" "got $COUNT"; fi
 
@@ -58,7 +59,7 @@ check "the default profile is tlsserver" "tlsserver" "$DEFAULT"
 
 # The certificate with the profile tlsclient carries only the client
 # authentication.
-CERT=$(curl $R -X POST "$BASE/api/v1/certificates" -H "Authorization: Bearer $TOKEN" \
+CERT=$(curl "${R[@]}" -X POST "$BASE/api/v1/certificates" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"domains":["acme-test.local"],"profile":"tlsclient"}')
 ID=$(echo "$CERT" | python3 -c 'import sys,json;d=json.load(sys.stdin);c=d.get("certificate",d);print(c.get("id",""))')
 PROFILE=$(echo "$CERT" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("profile",""))')
@@ -75,16 +76,16 @@ check "the basic constraints are there" "CA:FALSE" "$BC"
 
 # --- 2. the external account binding --------------------------------------
 say "=== 2. The external account binding ==="
-EAB_DIR=$(curl $R -o /dev/null -w '%{http_code}' "$BASE/acme/acme-eab/directory")
+EAB_DIR=$(curl "${R[@]}" -o /dev/null -w '%{http_code}' "$BASE/acme/acme-eab/directory")
 check "the directory of the provisioner answers" "200" "$EAB_DIR"
 EAB_KEY=$(grep -c '^HORMOZ_EAB_HMAC_KEY=' .env)
 if [ "$EAB_KEY" -ge 1 ]; then pass "the key of the binding is in the environment"; else fail "the key of the binding is in the environment"; fi
-EAB_FILE=$(ls -la ca/eab.key 2>/dev/null | awk '{print $1}')
-if [ "$EAB_FILE" = "-rw-------" ]; then pass "the key of the binding is 0600"; else fail "the key of the binding is 0600" "got $EAB_FILE"; fi
+EAB_FILE="$(stat -c '%a' ca/eab.key 2>/dev/null || stat -f '%Lp' ca/eab.key 2>/dev/null)"
+if [ "$EAB_FILE" = "600" ]; then pass "the key of the binding is 0600"; else fail "the key of the binding is 0600" "got $EAB_FILE"; fi
 
 # --- 3. the transparency log ------------------------------------------------
 say "=== 3. The transparency log ==="
-LOG=$(curl $R "$BASE/api/v1/transparency/log")
+LOG=$(curl "${R[@]}" "$BASE/api/v1/transparency/log")
 SIZE=$(echo "$LOG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["size"])')
 if [ "$SIZE" -ge 1 ]; then pass "the log holds the certificates ($SIZE)"; else fail "the log holds the certificates" "got $SIZE"; fi
 
@@ -102,14 +103,14 @@ print("ok" if ok else "broken")
 check "the chain of the log holds" "ok" "$CHAIN"
 
 SERIAL=$(echo "$LOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["entries"][0]["serial"])')
-PROOF=$(curl $R "$BASE/api/v1/transparency/proof?serial=$SERIAL")
+PROOF=$(curl "${R[@]}" "$BASE/api/v1/transparency/proof?serial=$SERIAL")
 VERIFIED=$(echo "$PROOF" | python3 -c 'import sys,json;print(json.load(sys.stdin)["verified"])')
 check "the proof of a certificate verifies" "True" "$VERIFIED"
 
 # --- 4. the dns-01 challenge ------------------------------------------------
 say "=== 4. The dns-01 challenge ==="
-DNS=$(curl $R "$BASE/api/v1/challenges/dns" -H "Authorization: Bearer $TOKEN")
-DNS_CODE=$(curl $R -o /dev/null -w '%{http_code}' "$BASE/api/v1/challenges/dns" -H "Authorization: Bearer $TOKEN")
+DNS=$(curl "${R[@]}" "$BASE/api/v1/challenges/dns" -H "Authorization: Bearer $TOKEN")
+DNS_CODE=$(curl "${R[@]}" -o /dev/null -w '%{http_code}' "$BASE/api/v1/challenges/dns" -H "Authorization: Bearer $TOKEN")
 check "the list of the dns challenges answers" "200" "$DNS_CODE"
 
 # The value of a challenge that waits has the length of the standard.
