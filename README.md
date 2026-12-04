@@ -128,8 +128,6 @@ Clients must trust your Root CA. Fetch it from `/api/v1/ca/root.pem` and verify 
 
 ## Security
 
-Report vulnerabilities to: **security@hormoz-ssl.local**
-
 See `SECURITY.md` for the disclosure policy.
 
 Key security features:
