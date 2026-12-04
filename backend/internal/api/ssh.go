@@ -36,6 +36,24 @@ type sshIssueRequest struct {
 	Comment string `json:"comment"`
 }
 
+// validSSHPrincipal accepts a conservative set of Unix account names.
+func validSSHPrincipal(name string) bool {
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	for i, c := range name {
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+		if i == 0 && c >= '0' && c <= '9' {
+			ok = false
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // handleIssueSSHCertificate issues a certificate of the ssh for a user.
 //
 // The answer carries the certificate, the private key of the user and the
@@ -48,8 +66,19 @@ func (s *Server) handleIssueSSHCertificate(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
 		return
 	}
+	p := s.principal(r)
 	if req.Principal == "" {
-		writeError(w, http.StatusBadRequest, "invalid_request", "the principal is required")
+		req.Principal = p.Username
+	}
+	// SSH principals are an impersonation primitive. A caller may only
+	// request a certificate for itself; granting others requires the
+	// wildcard permission (admin).
+	if req.Principal != p.Username && !p.HasPermission("*") {
+		writeError(w, http.StatusForbidden, "forbidden", "a certificate can only be issued for your own principal")
+		return
+	}
+	if !validSSHPrincipal(req.Principal) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid principal")
 		return
 	}
 	if req.ValidHours <= 0 {

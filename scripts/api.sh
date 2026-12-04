@@ -19,18 +19,27 @@ else
   AUTH=""
 fi
 
+# Verify the server certificate against the local CA. --insecure is only a
+# last resort when no CA file is configured, and it is reported.
+if [ -n "${HORMOZ_CA_CERT:-}" ] && [ -f "$HORMOZ_CA_CERT" ]; then
+  set -- --cacert "$HORMOZ_CA_CERT"
+elif [ -f "$(dirname "$0")/../.cache/ca.crt" ]; then
+  set -- --cacert "$(dirname "$0")/../.cache/ca.crt"
+else
+  echo "warning: no CA certificate found; TLS verification is disabled" >&2
+  set -- -k
+fi
+
 if [ "${HORMOZ_RESOLVE:-0}" = "1" ]; then
   HOSTPART="$(echo "$BASE" | sed -e 's#https://##' -e 's#/.*##')"
-  set -- curl -sk --resolve "${HOSTPART}:127.0.0.1"
-else
-  set -- curl -sk
+  set -- "$@" --resolve "${HOSTPART}:127.0.0.1"
 fi
 
 if [ -n "$BODY" ]; then
-  exec "$@" -X "$METHOD" "${BASE}${PATH_}" \
+  exec curl -sS "$@" -X "$METHOD" "${BASE}${PATH_}" \
     -H "Content-Type: application/json" \
     ${AUTH:+-H "$AUTH"} \
-    -d "$BODY"
+    --data-binary "$BODY"
 else
-  exec "$@" -X "$METHOD" "${BASE}${PATH_}" ${AUTH:+-H "$AUTH"}
+  exec curl -sS "$@" -X "$METHOD" "${BASE}${PATH_}" ${AUTH:+-H "$AUTH"}
 fi

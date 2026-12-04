@@ -9,9 +9,11 @@ import (
 )
 
 // SetPendingTOTP stores a TOTP secret that has not been confirmed yet.
+// It must not change mfa_enabled: starting an enrolment may never turn off
+// an already-enabled second factor.
 func (s *Store) SetPendingTOTP(ctx context.Context, userID int, sealed string) error {
 	_, err := s.DB.ExecContext(ctx,
-		`UPDATE users SET totp_secret = $2, mfa_enabled = false, updated_at = now() WHERE id = $1`,
+		`UPDATE users SET pending_totp_secret = $2, updated_at = now() WHERE id = $1`,
 		userID, sealed)
 	return err
 }
@@ -20,7 +22,7 @@ func (s *Store) SetPendingTOTP(ctx context.Context, userID int, sealed string) e
 func (s *Store) GetPendingTOTP(ctx context.Context, userID int) (string, error) {
 	var sealed sql.NullString
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT totp_secret FROM users WHERE id = $1 AND mfa_enabled = false`, userID).Scan(&sealed)
+		`SELECT pending_totp_secret FROM users WHERE id = $1`, userID).Scan(&sealed)
 	if err == sql.ErrNoRows {
 		return "", ErrNotFound
 	}
@@ -47,7 +49,7 @@ func (s *Store) GetTOTP(ctx context.Context, userID int) (string, error) {
 // EnableTOTP confirms the enrolment and turns the second factor on.
 func (s *Store) EnableTOTP(ctx context.Context, userID int, sealed string) error {
 	_, err := s.DB.ExecContext(ctx,
-		`UPDATE users SET totp_secret = $2, mfa_enabled = true, updated_at = now() WHERE id = $1`,
+		`UPDATE users SET totp_secret = $2, pending_totp_secret = NULL, mfa_enabled = true, updated_at = now() WHERE id = $1`,
 		userID, sealed)
 	return err
 }
@@ -55,7 +57,7 @@ func (s *Store) EnableTOTP(ctx context.Context, userID int, sealed string) error
 // DisableTOTP turns the second factor off and removes the secret.
 func (s *Store) DisableTOTP(ctx context.Context, userID int) error {
 	_, err := s.DB.ExecContext(ctx,
-		`UPDATE users SET totp_secret = NULL, mfa_enabled = false, updated_at = now() WHERE id = $1`,
+		`UPDATE users SET totp_secret = NULL, pending_totp_secret = NULL, mfa_enabled = false, updated_at = now() WHERE id = $1`,
 		userID)
 	return err
 }

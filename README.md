@@ -1,6 +1,6 @@
 # Hormoz SSL
 
-A modern, secure, private Certificate Authority platform. Issue TLS certificates via ACME, manage them through a dashboard, and run it all from a single binary — no Docker, no external dependencies.
+A private Certificate Authority platform. Issue TLS certificates via ACME and manage them through a dashboard. The API is a single Go binary with an embedded dashboard; a Docker Compose stack is also provided for PostgreSQL, step-ca, a proxy, and monitoring.
 
 ## What it is
 
@@ -29,7 +29,7 @@ Or with wget:
 wget -qO- https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 ```
 
-The installer generates secure secrets, builds the binary, installs it to `/usr/local/bin`, and prints the admin credentials once.
+The installer downloads a release binary, verifies its SHA-256 checksum against the release `checksums.txt`, installs it to `$INSTALL_DIR`, and writes one-time credentials to `~/.config/hormoz-ssl/CREDENTIALS.txt` (mode 0600).
 
 Start the server:
 
@@ -44,7 +44,7 @@ hormoz-ssl &
 sudo systemctl enable --now hormoz-ssl
 ```
 
-Open **https://localhost:9443** in your browser. Default credentials are shown during install and saved to `~/.config/hormoz-ssl/CREDENTIALS.txt`.
+By default the API listens on plain HTTP at **http://localhost:8080**. Put it behind a TLS reverse proxy (see `deployment/caddy/`) before exposing it. Credentials are saved to `~/.config/hormoz-ssl/CREDENTIALS.txt` with mode 0600.
 
 ## Installation options
 
@@ -96,7 +96,7 @@ See `.env.example` for all options.
 
 ### Dashboard
 
-Navigate to **https://localhost:9443** — manage certificates, domains, ACME accounts, users, and audit logs.
+Navigate to the address of your API/proxy — manage certificates, domains, ACME accounts, users, and audit logs.
 
 ### CLI tools
 
@@ -110,9 +110,12 @@ hz-unseal "enc:..."
 ### REST API
 
 ```bash
-curl -X POST https://localhost:9443/api/v1/auth/login   -H "Content-Type: application/json"   -d '{"username":"admin","password":"..."}'
+curl -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"..."}'
 
-curl -H "Authorization: Bearer <token>"   https://localhost:9443/api/v1/certificates
+# The browser dashboard uses an HttpOnly cookie; API clients use a bearer token.
+curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/certificates
 ```
 
 ### ACME client (certbot, acme.sh, Caddy)
@@ -121,7 +124,7 @@ curl -H "Authorization: Bearer <token>"   https://localhost:9443/api/v1/certific
 certbot certonly --standalone   --server https://localhost:9443/acme/acme/directory   -d example.com
 ```
 
-Clients must trust your Root CA. Install `~/.config/hormoz-ssl/ca/root_ca.crt` to the system trust store.
+Clients must trust your Root CA. Fetch it from `/api/v1/ca/root.pem` and verify its SHA-256 fingerprint out of band before adding it to the system trust store. The one-line onboarding script requires `HORMOZ_CA_FINGERPRINT`.
 
 ## Security
 
@@ -133,23 +136,12 @@ Key security features:
 - Argon2id password hashing (OWASP recommended)
 - JWT with server-side session validation
 - Automatic session revocation on sensitive changes
-- Per-IP, per-endpoint, per-API-key rate limiting
-- HSTS preload, CSP with nonces, full security headers
+- Per-IP and per-endpoint rate limiting
+- HSTS, CSP and security headers (configure them consistently at the reverse proxy)
 - AES-256-GCM authenticated encryption
 - Argon2id key derivation for software keyring
 - PKCS#11 hardware token support
 - Comprehensive audit logging
-
-## Acknowledgments
-
-- smallstep/certificates — Go PKI library
-- golang-jwt/jwt — JWT implementation
-- go-acme/lego — ACME client reference
-- React + TypeScript — Frontend
-- Inter Font — Typography
-
-
-
 
 ## How it works
 

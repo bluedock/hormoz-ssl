@@ -1,3 +1,5 @@
+//go:build cgo
+
 // Command hz-probe tests the PKCS#11 token directly.
 package main
 

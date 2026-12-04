@@ -1,8 +1,11 @@
+//go:build cgo
+
 package crypto
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -256,7 +259,34 @@ func (k *PKCS11Keyring) Close() error {
 }
 
 // Algorithm returns the identifier of the hardware backend.
-func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC", nil }
+func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC-HMAC-SHA256", nil }
+
+// macKey derives an authentication key inside the token by encrypting a
+// fixed domain-separated block with the non-extractable token key. An
+// attacker cannot compute this key from the database or the envelope.
+func (k *PKCS11Keyring) macKey() ([]byte, error) {
+	seed := []byte("hormoz-ssl/pkcs11/hmac-key/v1")
+	key, err := k.encryptBlocks(seed)
+	if err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+// sealTag authenticates the envelope with a key held by the token. The
+// unkeyed SHA-256 digest used before was forgeable and, combined with
+// distinct padding errors, created a padding oracle.
+func (k *PKCS11Keyring) sealTag(nonce, ciphertext []byte) ([]byte, error) {
+	macKey, err := k.macKey()
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, macKey)
+	mac.Write([]byte("PKCS11-AES-ECB-CBC-HMAC-SHA256"))
+	mac.Write(nonce)
+	mac.Write(ciphertext)
+	return mac.Sum(nil), nil
+}
 
 // SealAndWrap seals the plaintext and returns the compact envelope that the
 // platform stores, so the database format is the same for both backends.
@@ -265,12 +295,15 @@ func (k *PKCS11Keyring) SealAndWrap(plaintext []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tag := sha256.Sum256(plaintext)
+	tag, err := k.sealTag(nonce, ciphertext)
+	if err != nil {
+		return "", err
+	}
 	env := map[string]string{
-		"alg":   "PKCS11-AES-ECB-CBC",
+		"alg":   "PKCS11-AES-ECB-CBC-HMAC-SHA256",
 		"nonce": base64.RawStdEncoding.EncodeToString(nonce),
 		"data":  base64.RawStdEncoding.EncodeToString(ciphertext),
-		"tag":   base64.RawStdEncoding.EncodeToString(tag[:]),
+		"tag":   base64.RawStdEncoding.EncodeToString(tag),
 	}
 	b, err := json.Marshal(env)
 	if err != nil {
@@ -293,19 +326,26 @@ func (k *PKCS11Keyring) OpenAndUnwrap(sealed string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pkcs11: malformed payload")
 	}
-	plaintext, err := k.Decrypt(data, nonce)
-	if err != nil {
-		return nil, err
-	}
-	// The cipher of the token does not authenticate the ciphertext, so the
-	// envelope carries a digest that is checked after the decryption.
+	// Encrypt-then-MAC: verify the authentication tag before decrypting.
+	// This removes the CBC padding oracle and uses a key the attacker cannot
+	// compute. All failures return the same generic error.
+	invalid := errors.New("pkcs11: the sealed value failed authentication")
 	expected, err := base64.RawStdEncoding.DecodeString(raw["tag"])
 	if err != nil {
-		return nil, fmt.Errorf("pkcs11: malformed tag")
+		return nil, invalid
 	}
-	actual := sha256.Sum256(plaintext)
-	if len(expected) != len(actual) || !equalBytes(expected, actual[:]) {
-		return nil, errors.New("pkcs11: the sealed value failed the integrity check")
+	actual, err := k.sealTag(nonce, data)
+	if err != nil {
+		return nil, invalid
+	}
+	if len(expected) != len(actual) || !hmac.Equal(expected, actual) {
+		return nil, invalid
+	}
+	plaintext, err := k.Decrypt(data, nonce)
+	if err != nil {
+		// Do not reveal whether decryption failed because of padding or
+		// because of a wrong key.
+		return nil, invalid
 	}
 	return plaintext, nil
 }
@@ -352,18 +392,6 @@ func decodeEnvelope(sealed string) (map[string]string, error) {
 		return nil, errors.New("malformed sealed key")
 	}
 	return out, nil
-}
-
-// equalBytes compares two byte slices in constant time.
-func equalBytes(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var diff byte
-	for i := range a {
-		diff |= a[i] ^ b[i]
-	}
-	return diff == 0
 }
 
 // ensure the cipher package stays referenced, which documents that the token

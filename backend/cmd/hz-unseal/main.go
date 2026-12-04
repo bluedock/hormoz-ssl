@@ -5,6 +5,10 @@
 // to another authority.
 //
 //	hz-unseal enc:<base64 envelope>
+//	hz-unseal -            reads the envelope from standard input
+//
+// Reading from stdin keeps the envelope (and anything it protects) out of the
+// process list, where any local user can read argv.
 //
 // Hormoz SSL - A modern, secure, private Certificate Authority platform
 // Copyright (C) 2024 Hormoz SSL Contributors
@@ -25,15 +29,27 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
 )
 
 func main() {
-	if len(os.Args) != 2 {
+	if len(os.Args) != 2 || (os.Args[1] != "-" && !strings.HasPrefix(os.Args[1], "enc:")) {
 		fmt.Fprintln(os.Stderr, "usage: hz-unseal enc:<envelope>")
+		fmt.Fprintln(os.Stderr, "       echo <envelope> | hz-unseal -")
 		os.Exit(2)
+	}
+	envelope := os.Args[1]
+	if envelope == "-" {
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "could not read the envelope:", err)
+			os.Exit(1)
+		}
+		envelope = strings.TrimSpace(string(raw))
 	}
 	sealer, closer, err := hormozcrypto.NewSealer(
 		hormozcrypto.BackendFromEnv(), os.Getenv("HORMOZ_KEYRING_SECRET"), hormozcrypto.PKCS11FromEnv())
@@ -43,7 +59,7 @@ func main() {
 	}
 	defer func() { _ = closer() }()
 
-	plaintext, err := sealer.OpenAndUnwrap(os.Args[1])
+	plaintext, err := sealer.OpenAndUnwrap(envelope)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "could not open the value:", err)
 		os.Exit(1)

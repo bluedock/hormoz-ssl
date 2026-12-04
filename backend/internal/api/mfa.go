@@ -23,6 +23,34 @@ func authVerify(password, hash string) (bool, error) {
 // a valid code.
 func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	p := s.principal(r)
+	// Re-enrolling must never be possible with a stolen session alone.
+	// When MFA is already enabled, require both the password and a valid
+	// code from the existing second factor.
+	u, hash, err := s.store.GetUserByIDWithHash(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
+		return
+	}
+	if u.MFAEnabled {
+		var req struct {
+			Password string `json:"password"`
+			Code     string `json:"code"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Password == "" || req.Code == "" {
+			writeError(w, http.StatusBadRequest, "reauth_required", "password and current code are required to re-enroll MFA")
+			return
+		}
+		ok, _ := authVerify(req.Password, hash)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
+			return
+		}
+		secret, err := s.totpForUser(r, p.UserID)
+		if err != nil || mfa.Verify(mfa.Secret(secret), req.Code, time.Now()) != nil {
+			writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+			return
+		}
+	}
 	secret, err := mfa.GenerateSecret()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate a TOTP secret")

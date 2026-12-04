@@ -28,11 +28,14 @@ NC='\033[0m'
 # ═══════════════════════════════════════════════════════════════════════
 # UTILITIES
 # ═══════════════════════════════════════════════════════════════════════
-log() { echo -e "${GREEN}[✓]${NC} $*"; }
-info() { echo -e "${BLUE}[i]${NC} $*"; }
-warn() { echo -e "${YELLOW}[!]${NC} $*"; }
+# All human-readable output goes to stderr so functions that return a value
+# (such as download_binary) can be captured with $(...) without mixing logs
+# into the result.
+log() { echo -e "${GREEN}[✓]${NC} $*" >&2; }
+info() { echo -e "${BLUE}[i]${NC} $*" >&2; }
+warn() { echo -e "${YELLOW}[!]${NC} $*" >&2; }
 error() { echo -e "${RED}[✗]${NC} $*" >&2; }
-step() { echo -e "\n${CYAN}${BOLD}▶ $*${NC}"; }
+step() { echo -e "\n${CYAN}${BOLD}▶ $*${NC}" >&2; }
 die() { error "$*"; exit 1; }
 
 # Detect OS and Architecture
@@ -86,34 +89,29 @@ download_binary() {
     local file="${BINARY_NAME}-${PLATFORM}"
     local url="${DOWNLOAD_BASE}/${VERSION}/${file}"
     local checksum_url="${url}.sha256"
-    local tmpdir=$(mktemp -d)
+    local tmpdir
+    tmpdir="$(mktemp -d)" || die "Could not create a temporary directory"
     local outfile="${tmpdir}/${file}"
-    
+
     info "Downloading ${file} from ${url}..."
-    
-    # Download binary
+
     if ! curl -fsSL -o "$outfile" "$url"; then
         die "Failed to download binary. Release may not exist for ${PLATFORM}."
     fi
+
+    # Integrity verification is mandatory: a curl | bash installer that
+    # executes an unverified binary is arbitrary code execution as root.
+    curl -fsSL -o "${tmpdir}/checksums.txt" "${DOWNLOAD_BASE}/${VERSION}/checksums.txt" \
+        || die "Could not download checksums.txt; refusing to install an unverified binary"
+    local expected
+    expected="$(grep " ${file}$" "${tmpdir}/checksums.txt" | awk '{print $1}')"
+    [[ -n "$expected" ]] || die "No checksum found for ${file}; refusing to install"
+    local actual
+    actual="$(sha256sum "$outfile" | awk '{print $1}')"
+    [[ "$expected" == "$actual" ]] || die "Checksum mismatch: the download is corrupted or tampered with"
+    log "Checksum verified"
     chmod +x "$outfile"
-    
-    # Download and verify checksum if available
-    if curl -fsSL -o "${tmpdir}/checksums.txt" "${DOWNLOAD_BASE}/${VERSION}/checksums.txt" 2>/dev/null; then
-        info "Verifying checksum..."
-        local expected=$(grep " ${file}$" "${tmpdir}/checksums.txt" | awk '{print $1}')
-        if [[ -n "$expected" ]]; then
-            local actual=$(sha256sum "$outfile" | awk '{print $1}')
-            if [[ "$expected" != "$actual" ]]; then
-                die "Checksum mismatch! Expected: $expected, Got: $actual"
-            fi
-            log "Checksum verified"
-        else
-            warn "Checksum not found for ${file}, skipping verification"
-        fi
-    else
-        warn "Checksums file not available, skipping verification"
-    fi
-    
+
     echo "$outfile"
 }
 

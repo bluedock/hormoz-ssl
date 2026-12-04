@@ -48,7 +48,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/pkix-crl")
-	w.Header().Set("Cache-Control", fmt.Sprintf("max-age=%d", int(time.Until(next).Seconds())))
+	age := int(time.Until(next).Seconds())
+	if age < 0 {
+		age = 0
+	}
+	w.Header().Set("Cache-Control", fmt.Sprintf("max-age=%d", age))
 	w.Header().Set("Last-Modified", s.fetchedAt().UTC().Format(http.TimeFormat))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(der)

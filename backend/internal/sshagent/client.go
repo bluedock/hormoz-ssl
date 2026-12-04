@@ -80,7 +80,11 @@ func (c *Client) Sign(ctx context.Context, req SignRequest) (*SignResponse, erro
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("the agent of the ssh answered %d: %s", resp.StatusCode, content.String()[:200])
+		body := content.String()
+		if len(body) > 200 {
+			body = body[:200]
+		}
+		return nil, fmt.Errorf("the agent of the ssh answered %d: %s", resp.StatusCode, body)
 	}
 
 	var answer SignResponse

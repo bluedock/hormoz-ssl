@@ -43,7 +43,9 @@ func (g *databaseCRLGenerator) Generate(ctx context.Context) ([]byte, time.Time,
 	now := time.Now().UTC()
 	next := now.Add(24 * time.Hour)
 	template := &x509.RevocationList{
-		Number:                    big.NewInt(1),
+		// A monotonically increasing number lets clients detect a newer
+		// CRL instead of serving a cached one forever.
+		Number:                    big.NewInt(now.UnixNano()),
 		ThisUpdate:                now,
 		NextUpdate:                next,
 		RevokedCertificateEntries: entries,

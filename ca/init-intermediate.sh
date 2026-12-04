@@ -48,15 +48,21 @@ printf '%s' "$CA_PASSWORD" > "$WORK/ca_password_src"
 # $STEPPATH/provisioner_password; keep a stable copy for the online directory.
 printf '%s' "$CA_PASSWORD" > "$WORK/step_password"
 
-chmod 755 "$WORK" "$WORK/certs" "$WORK/offline"
-chmod 700 "$WORK/secrets"
-chmod 644 "$WORK/ca_password_src" "$WORK/step_password" "$WORK/offline/root_ca.crt"
+# Generated passwords must never be readable by other local users while the
+# init container runs.
+chmod 700 "$WORK" "$WORK/certs" "$WORK/offline" "$WORK/secrets"
+chmod 600 "$WORK/ca_password_src" "$WORK/step_password"
+chmod 644 "$WORK/offline/root_ca.crt"
 chmod 600 "$WORK/offline/root_ca_key.pem" "$WORK/offline/root_ca_key_password"
 chown -R 1000:1000 "$WORK"
 
 # The image entrypoint performs a fully non-interactive "step ca init" when the
 # DOCKER_STEPCA_INIT_* variables are set. The CA server then starts; we stop it
 # right after the configuration has been written.
+# The value is interpolated into an inner shell command below.
+case "${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}" in
+  *[!A-Za-z0-9.-]*) echo "invalid HORMOZ_CA_DNS" >&2; exit 2 ;;
+esac
 printf 'y\n' > "$WORK/stdin"
 set +e
 timeout 90 script -qec "docker run --rm -i -t -v $WORK:/home/step \

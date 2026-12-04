@@ -55,9 +55,13 @@ chmod 644 "${OUT_DIR}/root_ca_cert.pem"
 
 # The online intermediate is signed by the root using a CSR.
 log "generating intermediate CSR + key (on the offline host, then transferred)"
+# The online intermediate key must not share the offline root passphrase:
+# leaking it from the online host would also decrypt the air-gapped root key.
+INTERMEDIATE_PASS_FILE="${OUT_DIR}/intermediate.pass"
+(umask 077; openssl rand -base64 48 > "$INTERMEDIATE_PASS_FILE")
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 \
-  -aes-256-cbc -pass "file:${ROOT_PASS_FILE}" -out "${OUT_DIR}/intermediate_ca_key.pem" 2>/dev/null
-openssl req -new -key "${OUT_DIR}/intermediate_ca_key.pem" -passin "file:${ROOT_PASS_FILE}" \
+  -aes-256-cbc -pass "file:${INTERMEDIATE_PASS_FILE}" -out "${OUT_DIR}/intermediate_ca_key.pem" 2>/dev/null
+openssl req -new -key "${OUT_DIR}/intermediate_ca_key.pem" -passin "file:${INTERMEDIATE_PASS_FILE}" \
   -subj "/O=Hormoz SSL/CN=Hormoz SSL Intermediate CA" \
   -out "${OUT_DIR}/intermediate_ca.csr"
 chmod 600 "${OUT_DIR}/intermediate_ca_key.pem"
@@ -97,8 +101,8 @@ Interm. cert    : intermediate_ca_cert.pem
 Interm. key     : intermediate_ca_key.pem (encrypted, passphrase required)
 Interm. ext     : intermediate_ext.cnf
 
-The intermediate key passphrase is the SAME file used on the offline host
-(root.pass). Transfer it over a separate secure channel.
+The intermediate key has its own passphrase in intermediate.pass.
+Never transfer the root passphrase (root.pass) off the offline host.
 MANIFEST
 
 log "DONE"

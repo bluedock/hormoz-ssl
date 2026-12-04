@@ -61,13 +61,19 @@ chmod 600 "$ARCHIVE"
 
 echo "==> encrypting"
 ENC="$ARCHIVE.enc"
-openssl enc -aes-256-gcm -pbkdf2 -iter 600000 -salt \
-  -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE 2>/dev/null || {
-    # older OpenSSL has no -aes-256-gcm for enc; fall back to a strong CBC+HMAC
-    export BACKUP_PASSPHRASE="$PASSPHRASE"
-    openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-      -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE
-  }
+# The passphrase must be exported before the first attempt; otherwise the
+# GCM branch silently fails and the script always uses the fallback.
+export BACKUP_PASSPHRASE="$PASSPHRASE"
+if openssl enc -aes-256-gcm -pbkdf2 -iter 600000 -salt \
+  -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE 2>/dev/null; then
+  :
+else
+  # OpenSSL enc does not support AES-GCM in common builds. The fallback is
+  # AES-256-CBC: authenticated encryption requires a format such as age/GPG.
+  echo "warning: AES-GCM unavailable; using AES-256-CBC (not authenticated)" >&2
+  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+    -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE
+fi
 rm -f "$ARCHIVE"
 chmod 600 "$ENC"
 

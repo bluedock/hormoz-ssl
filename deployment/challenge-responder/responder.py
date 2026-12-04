@@ -18,6 +18,7 @@ HORMOZ_TEST_DOMAIN alias.
 """
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -53,7 +54,9 @@ def serve(port=PORT, handler=None):
                 self.send_error(404)
                 return
             token = self.path[len(prefix):].split("?")[0]
-            if not token or len(token) > 255:
+            # ACME tokens are base64url strings. Rejecting everything else
+            # prevents ../ traversal into files outside the webroot.
+            if not token or len(token) > 255 or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
                 self.send_error(404)
                 return
             if STATE_FILE:
@@ -77,7 +80,12 @@ def serve(port=PORT, handler=None):
                     os.path.join(WEBROOT, token),
                     os.path.join(WEBROOT, ".well-known", "acme-challenge", token),
                 ]
-                candidate = next((c for c in candidates if os.path.isfile(c)), None)
+                root = os.path.realpath(WEBROOT)
+                candidate = next(
+                    (c for c in candidates
+                     if os.path.isfile(c) and os.path.realpath(c).startswith(root + os.sep)),
+                    None,
+                )
                 if candidate:
                     with open(candidate, "rb") as fh:
                         body = fh.read()

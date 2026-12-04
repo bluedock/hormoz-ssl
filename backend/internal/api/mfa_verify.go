@@ -35,40 +35,48 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tokenHash := auth.HashAPIKey(req.Challenge)
-	t, err := s.store.GetMFAChallenge(r.Context(), tokenHash)
+	userID, err := s.store.ClaimMFAChallenge(r.Context(), tokenHash)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown or expired")
-		return
-	}
-	if t.UsedAt != nil {
-		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge has already been used")
-		return
-	}
-	if time.Now().After(t.ExpiresAt) {
-		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge has expired")
+		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
 		return
 	}
 
-	secret, err := s.totpForUser(r, t.UserID)
+	secret, err := s.totpForUser(r, userID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
 		return
 	}
 	if err := mfa.Verify(mfa.Secret(secret), req.Code, time.Now()); err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
+		// A wrong code must not consume the challenge: the user may simply
+		// have mistyped it. Release the claim so another attempt is possible.
+		if rbErr := s.store.ReleaseMFAChallenge(r.Context(), tokenHash); rbErr != nil {
+			slog.Warn("failed to release MFA challenge after invalid code", "error", rbErr)
+		}
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
 		return
 	}
 
-	// The challenge is single use.
-	if err := s.store.ConsumeMFAChallenge(r.Context(), tokenHash); err != nil {
-		slog.Warn("failed to mark challenge as used", "challenge", req.Challenge, "error", err)
-	}
-
-	u, err := s.store.GetUserByID(r.Context(), t.UserID)
+	u, err := s.store.GetUserByID(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
 		return
+	}
+	// The password step checked status; re-check it here because an admin
+	// may have disabled or locked the account in between.
+	if u.Status != "active" || (u.LockedUntil != nil && u.LockedUntil.After(time.Now())) {
+		writeError(w, http.StatusForbidden, "account_disabled", "the account is not active")
+		return
+	}
+	if !u.MFAEnabled {
+		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
+		return
+	}
+
+	// Session fixation protection: a successful MFA login invalidates
+	// existing sessions just like a password login does.
+	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
+		slog.Warn("failed to revoke existing sessions on MFA login", "user_id", u.ID, "error", err)
 	}
 	perms, err := s.store.RolePermissions(r.Context(), u.Role)
 	if err != nil {
@@ -100,6 +108,7 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp)
 	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success",
 		map[string]any{"mfa": true})
+	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": tok,
 		"token_type":   "Bearer",

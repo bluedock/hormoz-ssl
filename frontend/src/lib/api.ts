@@ -8,27 +8,35 @@ export class ApiError extends Error {
   }
 }
 
-let token: string | null = localStorage.getItem("hormoz.token");
-
+// The session lives in an HttpOnly, Secure, SameSite=Strict cookie set by
+// the server. JavaScript never holds the token, so XSS cannot exfiltrate it.
+// A custom header accompanies state-changing requests as CSRF protection.
 export function setToken(t: string | null) {
-  token = t;
-  if (t) localStorage.setItem("hormoz.token", t);
-  else localStorage.removeItem("hormoz.token");
+  // Kept for source compatibility; the token itself is in an HttpOnly cookie.
+  // Only a local "logged in" marker is kept in sessionStorage.
+  if (t) sessionStorage.setItem("hormoz.session", "1");
+  else sessionStorage.removeItem("hormoz.session");
 }
 
 export function getToken() {
-  return token;
+  // The browser sends the cookie automatically. This only reports whether
+  // the app has completed a login in this page session.
+  return sessionStorage.getItem("hormoz.session") === "1";
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  headers.set("X-Requested-With", "XMLHttpRequest");
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
   if (res.status === 401) {
-    setToken(null);
+    sessionStorage.removeItem("hormoz.session");
     throw new ApiError(401, "session expired, please sign in again");
   }
   const text = await res.text();

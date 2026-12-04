@@ -100,6 +100,26 @@ func (s *Store) RevokeEABKey(ctx context.Context, id int64) error {
 	return err
 }
 
+// ClaimEABKey atomically claims an unused, unrevoked binding. Only one
+// concurrent account registration can win the claim.
+func (s *Store) ClaimEABKey(ctx context.Context, kid string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `
+		UPDATE eab_keys SET bound_at = now()
+		WHERE kid = $1 AND bound_at IS NULL AND revoked_at IS NULL`, kid)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ReleaseEABKey gives a claimed binding back when registration fails.
+func (s *Store) ReleaseEABKey(ctx context.Context, kid string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE eab_keys SET bound_at = NULL WHERE kid = $1`, kid)
+	return err
+}
+
 // BindEABKey marks a binding as used by an account.
 //
 // A binding belongs to one account. The second account that tries to

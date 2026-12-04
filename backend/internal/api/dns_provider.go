@@ -144,7 +144,11 @@ func (p *cloudflareProvider) do(ctx context.Context, method, address string, pay
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("the api of the DNS answered %d: %s", resp.StatusCode, body.String()[:200])
+		msg := body.String()
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return nil, fmt.Errorf("the api of the DNS answered %d: %s", resp.StatusCode, msg)
 	}
 	return body.Bytes(), nil
 }
@@ -237,7 +241,11 @@ func (p *digitalOceanProvider) do(ctx context.Context, method, address string, p
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("the api of the DNS answered %d: %s", resp.StatusCode, body.String()[:200])
+		msg := body.String()
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return nil, fmt.Errorf("the api of the DNS answered %d: %s", resp.StatusCode, msg)
 	}
 	return body.Bytes(), nil
 }

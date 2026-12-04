@@ -84,6 +84,34 @@ need_root() {
   [ "$(id -u)" -eq 0 ] || fail "the script needs the root rights, run it with sudo"
 }
 
+# Every value below ends up in a script that systemd runs as root. Validate
+# them before use so that a crafted argument or environment variable cannot
+# become shell code or delete an arbitrary directory.
+validate_inputs() {
+  case "$CA_URL" in
+    https://*) ;;
+    *) fail "HORMOZ_CA_URL must use https" ;;
+  esac
+  case "$DOMAIN_OR_IP" in
+    ''|[A-Za-z0-9._-]*) ;;
+    *) fail "the domain or IP contains unsupported characters" ;;
+  esac
+  case "$EMAIL" in
+    ''|[A-Za-z0-9._@+-]*) ;;
+    *) fail "the email contains unsupported characters" ;;
+  esac
+  case "$RENEW_DAYS" in
+    ''|*[!0-9]*) fail "HORMOZ_RENEW_DAYS must be a positive integer" ;;
+  esac
+  case "$HTTP_PORT" in
+    ''|*[!0-9]*) fail "HORMOZ_HTTP_PORT must be a port number" ;;
+  esac
+  case "$OUTPUT_DIR" in
+    /etc/hormoz-ssl|/opt/hormoz-ssl) ;;
+    *) fail "--output must be /etc/hormoz-ssl or /opt/hormoz-ssl" ;;
+  esac
+}
+
 detect_system() {
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
@@ -115,22 +143,30 @@ ROOT_CA_PATH="$OUTPUT_DIR/hormoz-root-ca.pem"
 
 fetch_root_ca() {
   info "fetching the Root CA of the authority"
-  mkdir -p "$OUTPUT_DIR"
-  chmod 755 "$OUTPUT_DIR"
+  install -d -m 700 "$OUTPUT_DIR"
 
   local tmp
   tmp="$(mktemp)"
 
-  # The authority serves its own certificate with the Root CA, so a system
-  # that does not trust the Root CA yet cannot verify the connection. The
-  # certificate of the authority is fetched without the check, and the
-  # Root CA comes out of the chain of that certificate, so nothing outside
-  # the authority is trusted. The chain is checked against the
-  # fingerprint of the Root CA that the operator published, so a server
-  # that is in the middle cannot swap the authority.
+  # The bootstrap fetch cannot use the system trust store yet. It is only
+  # safe with an out-of-band fingerprint that the operator publishes. Without
+  # the pin, a man in the middle could install a rogue Root CA in the trust
+  # store of the customer, so the script fails closed.
+  if [ -z "${HORMOZ_CA_FINGERPRINT:-}" ]; then
+    rm -f "$tmp"
+    fail "HORMOZ_CA_FINGERPRINT is required: set it to the SHA-256 fingerprint of the Root CA published by your operator"
+  fi
   if ! curl -fsS --max-time 30 --insecure "$ROOT_CA_URL" -o "$tmp"; then
     rm -f "$tmp"
     fail "could not fetch the Root CA from $ROOT_CA_URL"
+  fi
+
+  local expected actual
+  expected="$(printf '%s' "$HORMOZ_CA_FINGERPRINT" | tr -d ':' | tr 'A-Z' 'a-z')"
+  actual="$(openssl x509 -in "$tmp" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 | tr -d ':' | tr 'A-Z' 'a-z')"
+  if [ "$actual" != "$expected" ]; then
+    rm -f "$tmp"
+    fail "the Root CA fingerprint does not match the pinned fingerprint"
   fi
 
   if ! openssl x509 -in "$tmp" -noout -text >/dev/null 2>&1; then
@@ -260,21 +296,24 @@ renew_certificate() {
 install_timer() {
   info "installing the renewal timer"
 
-  cat > "/usr/local/sbin/$SCRIPT_NAME" <<EOF
+  # A quoted heredoc keeps generated data from being interpreted as shell
+  # code. Values are serialized with printf %q, so no argument can inject
+  # commands into this root-run renewal script.
+  cat > "/usr/local/sbin/$SCRIPT_NAME" <<'EOF'
 #!/usr/bin/env bash
 # The renewal of the certificate of the Hormoz SSL authority.
-#
-# It is written by the script install.sh of the authority, and the timer
-# $SCRIPT_NAME.timer runs it every day.
+# It is written by install.sh and run every day by the systemd timer.
 set -euo pipefail
-
-export HORMOZ_CA_URL="${CA_URL}"
-export HORMOZ_EMAIL="${EMAIL}"
-export HORMOZ_OUTPUT_DIR="${OUTPUT_DIR}"
-export HORMOZ_RENEW_DAYS="${RENEW_DAYS}"
-export HORMOZ_HTTP_PORT="${HTTP_PORT}"
-exec ${SELF_PATH} renew
 EOF
+  {
+    printf 'export HORMOZ_CA_URL=%q\n' "$CA_URL"
+    printf 'export HORMOZ_EMAIL=%q\n' "$EMAIL"
+    printf 'export HORMOZ_OUTPUT_DIR=%q\n' "$OUTPUT_DIR"
+    printf 'export HORMOZ_RENEW_DAYS=%q\n' "$RENEW_DAYS"
+    printf 'export HORMOZ_HTTP_PORT=%q\n' "$HTTP_PORT"
+    printf 'export HORMOZ_CA_FINGERPRINT=%q\n' "${HORMOZ_CA_FINGERPRINT:-}"
+    printf 'exec %q renew\n' "$SELF_PATH"
+  } >> "/usr/local/sbin/$SCRIPT_NAME"
   chmod 755 "/usr/local/sbin/$SCRIPT_NAME"
 
   # The script itself stays on the system, so the timer can call it.
@@ -340,13 +379,18 @@ uninstall() {
       ;;
   esac
 
-  rm -rf "$OUTPUT_DIR"
+  # Remove only files this installer owns. rm -rf on a user-supplied path
+  # could delete the filesystem when run as root.
+  rm -f -- "$ROOT_CA_PATH" "$OUTPUT_DIR/fullchain.pem" "$OUTPUT_DIR/privkey.pem" \
+             "$OUTPUT_DIR/account.key" "$OUTPUT_DIR/hormoz_acme_client.py"
+  rmdir "$OUTPUT_DIR" 2>/dev/null || true
   info "the removal is complete"
 }
 
 # --- the main --------------------------------------------------------------
 main() {
   need_root
+  validate_inputs
   detect_system
 
   if [ "$UNINSTALL" -eq 1 ]; then

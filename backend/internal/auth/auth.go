@@ -33,23 +33,26 @@ func argonParamsFromEnv() (time uint32, memory uint32, threads uint8, keyLen uin
 	memory = argonMemory
 	threads = argonThreads
 	keyLen = argonKeyLen
+	// Invalid environment overrides must not silently weaken the hashing
+	// parameters. Each value is validated against a safe range; out-of-range
+	// values fall back to the secure defaults.
 	if v := os.Getenv("HORMOZ_ARGON2_TIME"); v != "" {
-		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil && n >= 3 && n <= 100 {
 			time = uint32(n)
 		}
 	}
 	if v := os.Getenv("HORMOZ_ARGON2_MEMORY"); v != "" {
-		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil && n >= 64 && n <= 1024*1024 {
 			memory = uint32(n * 1024) // MB to KB
 		}
 	}
 	if v := os.Getenv("HORMOZ_ARGON2_THREADS"); v != "" {
-		if n, err := strconv.ParseUint(v, 10, 8); err == nil {
+		if n, err := strconv.ParseUint(v, 10, 8); err == nil && n >= 1 && n <= 255 {
 			threads = uint8(n)
 		}
 	}
 	if v := os.Getenv("HORMOZ_ARGON2_KEYLEN"); v != "" {
-		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil && n >= 16 && n <= 128 {
 			keyLen = uint32(n)
 		}
 	}
@@ -183,6 +186,9 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &t, &p); err != nil {
 		return false, fmt.Errorf("malformed password parameters")
 	}
+	if mem == 0 || t == 0 || p == 0 || mem > 1024*1024 || t > 100 || p > 255 {
+		return false, fmt.Errorf("invalid password parameters")
+	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil {
 		return false, fmt.Errorf("malformed salt")
@@ -233,6 +239,9 @@ func VerifyAPIKey(plain, phcString string) (bool, error) {
 	var p uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &t, &p); err != nil {
 		return false, fmt.Errorf("malformed API key hash parameters")
+	}
+	if mem == 0 || t == 0 || p == 0 || mem > 1024*1024 || t > 100 || p > 255 {
+		return false, fmt.Errorf("invalid API key hash parameters")
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil {

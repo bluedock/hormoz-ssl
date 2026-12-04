@@ -113,6 +113,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp)
 	s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "success", nil)
+	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": tok,
 		"token_type":   "Bearer",
@@ -125,7 +126,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	s.auditEvent(r, s.principal(r), "auth.logout", "session", "", "success", nil)
+	p := s.principal(r)
+	// API keys are not sessions; there is nothing to revoke for them.
+	if p != nil && !p.APIKey && p.SessionID != "" {
+		if err := s.store.RevokeSession(r.Context(), p.SessionID); err != nil {
+			slog.Warn("failed to revoke session on logout", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke the session")
+			return
+		}
+	}
+	s.auditEvent(r, p, "auth.logout", "session", "", "success", nil)
+	clearSessionCookie(w, s.cfg.CookieSecure)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 
@@ -199,9 +210,10 @@ type passwordResetRequest struct {
 
 // handlePasswordResetRequest starts a password reset flow.
 // It generates a single-use, time-limited token and stores its hash.
-// The token is returned in the response for self-hosted deployments;
-// in production it should be delivered via email (SMTP is configured
-// via HORMOZ_SMTP_* environment variables).
+// The token must never be returned to the caller: this endpoint is
+// unauthenticated, so returning it lets anyone take over any account,
+// including admin. A local-only development flag can expose it for
+// testing; in production the token must be delivered out of band.
 func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Request) {
 	var req passwordResetRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -238,14 +250,19 @@ func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Reque
 
 	s.auditEvent(r, nil, "auth.password_reset_request", "user", fmt.Sprint(user.ID), "success", nil)
 
-	// In production, deliver this token via email. For self-hosted
-	// deployments without SMTP, return it directly.
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":       "ok",
-		"message":      "a password reset token has been generated",
-		"reset_token":  token,
-		"expires_at":   expiresAt,
-	})
+	// The token is deliberately absent from the response. Without an
+	// out-of-band channel the flow fails closed rather than leaking a
+	// working reset credential to an anonymous caller.
+	resp := map[string]any{
+		"status":  "ok",
+		"message": "if the user exists, a reset token has been generated",
+	}
+	if s.cfg.DevResetToken {
+		slog.Warn("HORMOZ_DEV_RESET_TOKEN is enabled: password reset tokens are exposed in API responses; never enable this in production")
+		resp["reset_token"] = token
+		resp["expires_at"] = expiresAt
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // passwordResetConfirm is the body of the password reset confirm endpoint.
@@ -269,17 +286,17 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 	}
 
 	tokenHash := auth.HashAPIKey(req.Token)
-	t, err := s.store.GetPasswordResetToken(r.Context(), tokenHash)
+	// Claim the token atomically before doing any work. A check-then-act
+	// sequence here allowed two concurrent requests to both reset the same
+	// password. The token must be unused and unexpired to be claimed.
+	userID, err := s.store.ClaimPasswordResetToken(r.Context(), tokenHash)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid or expired")
+		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid, expired or already used")
 		return
 	}
-	if t.UsedAt != nil {
-		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token has already been used")
-		return
-	}
-	if time.Now().After(t.ExpiresAt) {
-		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token has expired")
+	u, err := s.store.GetUserByID(r.Context(), userID)
+	if err != nil || u.Status != "active" {
+		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid or the account is not active")
 		return
 	}
 
@@ -297,15 +314,11 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := s.store.ResetUserPassword(r.Context(), t.UserID, newHash); err != nil {
+	if err := s.store.ResetUserPassword(r.Context(), userID, newHash); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not reset password")
 		return
 	}
 
-	if err := s.store.ConsumePasswordResetToken(r.Context(), tokenHash); err != nil {
-		slog.Warn("failed to mark reset token as used", "token_hash", tokenHash, "error", err)
-	}
-
-	s.auditEvent(r, nil, "auth.password_reset_confirm", "user", fmt.Sprint(t.UserID), "success", nil)
+	s.auditEvent(r, nil, "auth.password_reset_confirm", "user", fmt.Sprint(userID), "success", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "password reset, all sessions revoked"})
 }

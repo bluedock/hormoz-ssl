@@ -196,9 +196,23 @@ func (s *Server) verifyEAB(ctx context.Context, provisioner string, body []byte)
 	if key.RevokedAt != nil {
 		return "", fmt.Errorf("the key of the binding was revoked")
 	}
-	if key.BoundAt != nil {
+	// Claim the key atomically. A plain read of BoundAt followed by a write
+	// allowed two concurrent registrations to use the same EAB secret.
+	claimed, err := s.store.ClaimEABKey(ctx, key.KID)
+	if err != nil {
+		return "", fmt.Errorf("could not claim the key of the binding")
+	}
+	if !claimed {
 		return "", fmt.Errorf("the key of the binding was already used by another account")
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			if rbErr := s.store.ReleaseEABKey(ctx, key.KID); rbErr != nil {
+				slog.Warn("could not release an unused EAB key", "error", rbErr)
+			}
+		}
+	}()
 
 	// The secret is opened with the keyring of the platform.
 	secret, err := openKey(s.keyring, key.Secret)
@@ -228,6 +242,7 @@ func (s *Server) verifyEAB(ctx context.Context, provisioner string, body []byte)
 		return "", err
 	}
 
+	ok = true
 	return key.KID, nil
 }
 

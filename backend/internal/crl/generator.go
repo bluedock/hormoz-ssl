@@ -54,7 +54,10 @@ func BuildRevocationList(
 	entries []x509.RevocationListEntry,
 ) ([]byte, error) {
 	template := &x509.RevocationList{
-		Number:     bigOne(),
+		// A constant CRL number makes it impossible for relying parties to
+		// tell a newer list from a cached one. A monotonic value based on
+		// the issuance time fixes that without extra state.
+		Number:     big.NewInt(now.UnixNano()),
 		ThisUpdate: now,
 		NextUpdate: next,
 		RevokedCertificateEntries: entries,
@@ -69,7 +72,9 @@ func BuildRevocationList(
 // revokedSerials asks the administrative API for the revoked certificates.
 func (g *StepGenerator) revokedSerials(ctx context.Context) ([]x509.RevocationListEntry, error) {
 	if g.Token == "" {
-		return nil, nil
+		// Returning an empty revocation list here would silently publish a
+		// validly signed CRL that claims nothing is revoked.
+		return nil, fmt.Errorf("the CA administrative token is not configured")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		g.URL+"/1.0/revoked-certificates", nil)
@@ -107,10 +112,6 @@ func (g *StepGenerator) revokedSerials(ctx context.Context) ([]x509.RevocationLi
 		})
 	}
 	return entries, nil
-}
-
-func bigOne() *big.Int {
-	return big.NewInt(1)
 }
 
 func parseTime(ts string) time.Time {

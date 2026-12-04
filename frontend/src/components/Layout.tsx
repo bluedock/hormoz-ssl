@@ -1,40 +1,62 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { api, getToken, setToken, type User } from "../lib/api";
+import { api, setToken, type User } from "../lib/api";
 
-const NAV = [
+type NavItem = {
+  section?: string;
+  to?: string;
+  label?: string;
+  icon?: string;
+  end?: boolean;
+  perm?: string;
+};
+
+// The backend enforces permissions; the dashboard mirrors the same
+// boundaries so unauthorized controls are not shown at all.
+const NAV: NavItem[] = [
   { section: "Overview" },
-  { to: "/", label: "Dashboard", icon: "◈", end: true },
-  { to: "/certificates", label: "Certificates", icon: "▤" },
-  { to: "/domains", label: "Domains", icon: "◉" },
+  { to: "/", label: "Dashboard", icon: "◈", end: true, perm: "certificates.read" },
+  { to: "/certificates", label: "Certificates", icon: "▤", perm: "certificates.read" },
+  { to: "/domains", label: "Domains", icon: "◉", perm: "domains.read" },
   { section: "ACME" },
-  { to: "/acme", label: "ACME Accounts", icon: "⚿" },
-  { to: "/acme/directory", label: "Directory", icon: "⌘" },
+  { to: "/acme", label: "ACME Accounts", icon: "⚿", perm: "acme.read" },
+  { to: "/acme/directory", label: "Directory", icon: "⌘", perm: "acme.read" },
   { section: "Trust" },
-  { to: "/ssh", label: "SSH Certificates", icon: "⇄" },
-  { to: "/eab", label: "ACME Bindings", icon: "⊛" },
+  { to: "/ssh", label: "SSH Certificates", icon: "⇄", perm: "certificates.read" },
+  { to: "/eab", label: "ACME Bindings", icon: "⊛", perm: "acme.read" },
   { section: "Administration" },
-  { to: "/audit", label: "Audit Log", icon: "≡" },
-  { to: "/users", label: "Users", icon: "☺" },
-  { to: "/settings", label: "Settings", icon: "⚙" },
+  { to: "/audit", label: "Audit Log", icon: "≡", perm: "audit.read" },
+  { to: "/users", label: "Users", icon: "☺", perm: "users.read" },
+  { to: "/settings", label: "Settings", icon: "⚙", perm: "certificates.read" },
 ];
+
+function allowed(item: NavItem, user: User | null) {
+  if (!item.perm || !user) return true;
+  return user.permissions.includes("*") || user.permissions.includes(item.perm);
+}
 
 export default function Layout() {
   const [user, setUser] = useState<User | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!getToken()) {
-      navigate("/login");
-      return;
-    }
+    let active = true;
+    // The cookie is sent automatically; validated by the server on every
+    // request. Do not render privileged content until /auth/me resolves.
     api
       .get<User>("/auth/me")
-      .then(setUser)
+      .then((u) => {
+        if (active) setUser(u);
+      })
       .catch(() => {
-        setToken(null);
-        navigate("/login");
+        if (active) {
+          setToken(null);
+          navigate("/login", { replace: true });
+        }
       });
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
   const logout = async () => {
@@ -59,21 +81,21 @@ export default function Layout() {
         </div>
 
         {NAV.map((item, i) =>
-          "section" in item ? (
+          item.section ? (
             <div className="nav-section" key={`s${i}`} aria-hidden="true">
               {item.section}
             </div>
-          ) : (
+          ) : allowed(item, user) ? (
             <NavLink
               key={item.to}
-              to={item.to}
-              end={("end" in item ? item.end : false) as boolean}
+              to={item.to!}
+              end={item.end === true}
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
             >
               <span className="nav-icon" aria-hidden="true">{item.icon}</span>
               {item.label}
             </NavLink>
-          )
+          ) : null
         )}
 
         <div className="sidebar-footer">
@@ -86,7 +108,7 @@ export default function Layout() {
       </aside>
 
       <main className="main" role="main">
-        <Outlet />
+        {user ? <Outlet /> : <div className="page">Loading…</div>}
       </main>
     </div>
   );

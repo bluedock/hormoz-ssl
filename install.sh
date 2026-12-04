@@ -47,8 +47,10 @@ generate_secrets() {
 # Create .env file
 create_env() {
     echo -e "${YELLOW}Creating .env configuration...${NC}"
-    
-    cat > .env <<EOF
+
+    # The file contains JWT, keyring and bootstrap secrets. Never create it
+    # with the default umask (commonly 022).
+    (umask 077; cat > .env <<EOF
 # Hormoz SSL - Local Development Configuration
 # Generated on $(date)
 
@@ -96,7 +98,9 @@ GRAFANA_ROOT_URL=http://localhost:3001
 STEPCA_ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '\n')
 
 EOF
-    
+    )
+    chmod 600 .env
+
     echo -e "${GREEN}✓ .env created${NC}"
 }
 
@@ -133,8 +137,8 @@ print_summary() {
     echo ""
     echo -e "${GREEN}Admin credentials:${NC}"
     echo -e "  Username: ${YELLOW}admin${NC}"
-    echo -e "  Password: ${YELLOW}${BOOTSTRAP_PASSWORD}${NC}"
-    echo -e "  ${RED}IMPORTANT: Save this password! It's only shown once.${NC}"
+    echo -e "  Password: ${YELLOW}see .env (HORMOZ_BOOTSTRAP_ADMIN_PASSWORD)${NC}"
+    echo -e "  ${RED}Keep .env private; change the bootstrap password after the first login.${NC}"
     echo ""
     echo -e "${GREEN}To start the server:${NC}"
     echo -e "  ${YELLOW}./hormoz-ssl${NC}"

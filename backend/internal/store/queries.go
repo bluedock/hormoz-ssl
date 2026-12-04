@@ -67,6 +67,28 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*User, error) {
 	return &u, err
 }
 
+// GetUserByIDWithHash loads a user by ID together with the password hash.
+// Used by self-service endpoints that re-authenticate the caller.
+func (s *Store) GetUserByIDWithHash(ctx context.Context, id int) (*User, string, error) {
+	var u User
+	var role, hash string
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT u.id, u.username, COALESCE(u.email,''), u.role_id, u.status, u.mfa_enabled,
+		       u.failed_logins, u.locked_until, u.last_login_at, u.created_at, r.name, u.password_hash
+		FROM users u JOIN roles r ON r.id = u.role_id
+		WHERE u.id = $1`, id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.RoleID, &u.Status, &u.MFAEnabled,
+			&u.FailedLogins, &u.LockedUntil, &u.LastLoginAt, &u.CreatedAt, &role, &hash)
+	if err == sql.ErrNoRows {
+		return nil, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	u.Role = role
+	return &u, hash, nil
+}
+
 // ListUsers returns all users ordered by id.
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.DB.QueryContext(ctx, `
@@ -146,6 +168,13 @@ func (s *Store) RecordLoginSuccess(ctx context.Context, id int) error {
 func (s *Store) RevokeAllUserSessions(ctx context.Context, userID int) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+	return err
+}
+
+// RevokeSession revokes a single session by its ID.
+func (s *Store) RevokeSession(ctx context.Context, sessionID string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, sessionID)
 	return err
 }
 
@@ -306,11 +335,22 @@ func (s *Store) GetPasswordResetToken(ctx context.Context, tokenHash string) (*P
 	return &t, nil
 }
 
+// ClaimPasswordResetToken atomically marks an unused, unexpired token as
+// used and returns its user ID. Only one caller can win the claim.
+func (s *Store) ClaimPasswordResetToken(ctx context.Context, tokenHash string) (int, error) {
+	var userID int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id`, tokenHash).Scan(&userID)
+	return userID, err
+}
+
 // ConsumePasswordResetToken marks a token as used.
 func (s *Store) ConsumePasswordResetToken(ctx context.Context, tokenHash string) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE password_reset_tokens SET used_at = now()
-		WHERE token_hash = $1`, tokenHash)
+		WHERE token_hash = $1 AND used_at IS NULL`, tokenHash)
 	return err
 }
 
@@ -369,11 +409,31 @@ func (s *Store) GetMFAChallenge(ctx context.Context, tokenHash string) (*MFAChal
 	return &t, nil
 }
 
+// ClaimMFAChallenge atomically marks an unused, unexpired challenge as used
+// and returns its user ID. Only one concurrent caller can win the claim.
+func (s *Store) ClaimMFAChallenge(ctx context.Context, tokenHash string) (int, error) {
+	var userID int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE mfa_challenges SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id`, tokenHash).Scan(&userID)
+	return userID, err
+}
+
+// ReleaseMFAChallenge undoes a claim when code verification failed, so a
+// mistyped code does not burn the user's challenge.
+func (s *Store) ReleaseMFAChallenge(ctx context.Context, tokenHash string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE mfa_challenges SET used_at = NULL
+		WHERE token_hash = $1`, tokenHash)
+	return err
+}
+
 // ConsumeMFAChallenge marks a token as used.
 func (s *Store) ConsumeMFAChallenge(ctx context.Context, tokenHash string) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE mfa_challenges SET used_at = now()
-		WHERE token_hash = $1`, tokenHash)
+		WHERE token_hash = $1 AND used_at IS NULL`, tokenHash)
 	return err
 }
 

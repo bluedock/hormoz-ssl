@@ -264,8 +264,11 @@ func (s *Server) solveDNS01(ctx context.Context, acc *ca.Account, orderURL strin
 				// The record has to be written by hand. The value is in
 				// the challenge table, so the operator can read it and the
 				// validation can be retried.
-				slog.Info("the dns-01 challenge waits for the record to be written",
-					"name", name, "value", value, "domain", authz.Identifier.Value)
+				// The key authorization is a bearer secret for this
+				// challenge. It is available through the authenticated API;
+				// do not put it into general-purpose logs.
+				slog.Debug("the dns-01 challenge waits for the record to be written",
+					"name", name, "domain", authz.Identifier.Value)
 			}
 
 			if err := s.ca.AcceptChallenge(ctx, acc, chal); err != nil {

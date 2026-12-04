@@ -17,6 +17,12 @@ if [ -z "$ENC" ] || [ ! -f "$ENC" ]; then
 fi
 
 SCRATCH="${2:-hormoz_restore_$(date -u '+%Y%m%dT%H%M%SZ')}"
+# The scratch name is interpolated into SQL. Restrict it to a safe
+# identifier so an argument cannot inject a second statement.
+if ! [[ "$SCRATCH" =~ ^[A-Za-z0-9_]{1,63}$ ]]; then
+  echo "invalid scratch database name" >&2
+  exit 2
+fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -35,7 +41,7 @@ openssl enc -d -aes-256-gcm -pbkdf2 -iter 600000 \
   -in "$ENC" -out "$WORK/archive.tar.gz" -pass env:BACKUP_PASSPHRASE
 
 echo "==> unpacking"
-tar -C "$WORK" -xzf "$WORK/archive.tar.gz"
+tar -C "$WORK" --no-absolute-names -xzf "$WORK/archive.tar.gz"
 
 echo "==> creating the scratch database $SCRATCH"
 docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d postgres \

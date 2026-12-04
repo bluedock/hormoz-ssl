@@ -81,7 +81,7 @@ check "every service declares no-new-privileges" \
 check "the .env file is not world readable" \
   bash -c 'test "$(stat -c %a .env)" = "600"'
 check "no secret is committed in .env.example" \
-  bash -c '! grep -E "^[A-Z_]+=(?!CHANGE_ME)[A-Za-z0-9]{20,}" .env.example 2>/dev/null || grep -qE "CHANGE_ME" .env.example'
+  bash -c '! grep -E "^[A-Z_]+=[^#[:space:]]{20,}$" .env.example | grep -v "CHANGE_ME"'
 check "the offline root directory is not mounted into any container" \
   bash -c '! grep -q "ca/offline-root" docker-compose.yml'
 check "the CA is not published on the host" \
@@ -95,3 +95,5 @@ else
   echo "  $FAILED check(s) need attention"
 fi
 echo "==================================================="
+# A scan that always exits zero cannot gate a release.
+exit "$FAILED"

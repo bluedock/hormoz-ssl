@@ -20,16 +20,28 @@ DOMAIN="${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}"
 PUBLIC_IP="${HORMOZ_PUBLIC_IP:-}"
 PORT="${HORMOZ_HTTPS_PORT:-9443}"
 BASE="https://$DOMAIN:$PORT"
-RESOLVE="--resolve $DOMAIN:$PORT:127.0.0.1"
+RESOLVE=(--resolve "$DOMAIN:$PORT:127.0.0.1")
 CERT_DIR="$ROOT/deployment/caddy/certs"
+
+# Verify the local CA instead of disabling TLS checks.
+CURL_TLS=()
+if [ -n "${HORMOZ_CA_CERT:-}" ] && [ -f "$HORMOZ_CA_CERT" ]; then
+  CURL_TLS=(--cacert "$HORMOZ_CA_CERT")
+elif [ -f "$ROOT/.cache/ca.crt" ]; then
+  CURL_TLS=(--cacert "$ROOT/.cache/ca.crt")
+else
+  echo "warning: no CA certificate found; TLS verification is disabled" >&2
+  CURL_TLS=(-k)
+fi
 
 mkdir -p "$CERT_DIR"
 
 # --- sign in ---------------------------------------------------------------
 ADMIN_PASS=$(grep '^HORMOZ_BOOTSTRAP_ADMIN_PASSWORD=' .env | cut -d= -f2-)
-LOGIN=$(curl -sk $RESOLVE -X POST "$BASE/api/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASS\"}")
+LOGIN=$(printf '{"username":"admin","password":"%s"}' "$ADMIN_PASS" |
+  curl -sS "${CURL_TLS[@]}" "${RESOLVE[@]}" -X POST "$BASE/api/v1/auth/login" \
+    -H 'Content-Type: application/json' --data-binary @-)
+unset ADMIN_PASS
 
 TOKEN=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))')
 CHALLENGE=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("challenge",""))')
@@ -37,13 +49,15 @@ if [ -n "$CHALLENGE" ]; then
   # The administrator account has the second factor enabled, which is the
   # normal case. The one-time password secret is sealed in the database, so
   # the code is computed with the tool that opens it with the keyring.
-  CODE=$(docker compose exec -T api hz-unseal "$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${POSTGRES_DB:-hormoz_ssl}" -t -A -c \
-    "SELECT totp_secret FROM users WHERE username='admin';" | tr -d '\r\n ')" 2>/dev/null \
-    | python3 "$ROOT/tests/integration/totp.py")
-  TOKEN=$(curl -sk $RESOLVE -X POST "$BASE/api/v1/auth/mfa/verify" \
-    -H 'Content-Type: application/json' \
-    -d "{\"challenge\":\"$CHALLENGE\",\"code\":\"$CODE\"}" \
-    | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))')
+  CODE=$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "${POSTGRES_DB:-hormoz_ssl}" -t -A -c \
+    "SELECT totp_secret FROM users WHERE username='admin';" | tr -d '\r\n ' |
+    docker compose exec -T api hz-unseal - 2>/dev/null |
+    python3 "$ROOT/tests/integration/totp.py")
+  TOKEN=$(printf '{"challenge":"%s","code":"%s"}' "$CHALLENGE" "$CODE" |
+    curl -sS "${CURL_TLS[@]}" "${RESOLVE[@]}" -X POST "$BASE/api/v1/auth/mfa/verify" \
+      -H 'Content-Type: application/json' --data-binary @- |
+    python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))')
+  unset CODE
 fi
 if [ -z "$TOKEN" ]; then
   echo "could not sign in" >&2
@@ -52,7 +66,7 @@ fi
 
 # --- the certificate of the hostname ---------------------------------------
 echo "issuing a certificate for $DOMAIN"
-RESPONSE=$(curl -sk $RESOLVE -X POST "$BASE/api/v1/certificates" \
+RESPONSE=$(curl -sS "${CURL_TLS[@]}" "${RESOLVE[@]}" -X POST "$BASE/api/v1/certificates" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"domains\":[\"$DOMAIN\"]}")
 CERT_ID=$(echo "$RESPONSE" | python3 -c 'import sys,json;d=json.load(sys.stdin);c=d.get("certificate",d);print(c.get("id",""))')
@@ -77,7 +91,7 @@ if [ -z "$SEALED" ]; then
   echo "the certificate has no stored private key" >&2
   exit 1
 fi
-docker compose exec -T api hz-unseal "$SEALED" > /tmp/hormoz-proxy-key.der 2>/dev/null
+printf '%s' "$SEALED" | docker compose exec -T api hz-unseal - > /tmp/hormoz-proxy-key.der 2>/dev/null
 openssl pkey -inform DER -in /tmp/hormoz-proxy-key.der -out "$CERT_DIR/$DOMAIN.key"
 rm -f /tmp/hormoz-proxy-key.der
 chmod 600 "$CERT_DIR/$DOMAIN.key"

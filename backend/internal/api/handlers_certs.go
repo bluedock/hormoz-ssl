@@ -48,7 +48,6 @@ func (s *Server) handleIssueCertificate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_profile", err.Error())
 		return
 	}
-	s.certificateProfile = profile.Name
 
 	names := req.Domains
 	if req.CommonName != "" {
@@ -77,6 +76,13 @@ func (s *Server) handleIssueCertificate(w http.ResponseWriter, r *http.Request) 
 	acct, jwk, err := s.store.GetACMEAccount(r.Context(), accountID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_account", "ACME account not found")
+		return
+	}
+	// An account is a private signing credential. A caller may only use
+	// accounts they own; otherwise one user could borrow the admin's
+	// account and attribute issuance to it.
+	if !p.HasPermission("*") && (acct.OwnerID == nil || *acct.OwnerID != p.UserID) {
+		writeError(w, http.StatusForbidden, "forbidden", "the ACME account belongs to another user")
 		return
 	}
 	signer, err := s.signerFromJWK(jwk)
@@ -146,7 +152,7 @@ func (s *Server) handleIssueCertificate(w http.ResponseWriter, r *http.Request) 
 	// certificate needs. The public key, the serial and the validity stay
 	// the same.
 	originalPEM := certPEM
-	certPEM = string(s.resignIssued([]byte(certPEM), cert.NotBefore, cert.NotAfter))
+	certPEM = string(s.resignIssued([]byte(certPEM), cert.NotBefore, cert.NotAfter, profile.Name))
 	if resigned, _, err := ca.ParseCertificate(certPEM); err == nil {
 		cert = resigned
 	}
@@ -443,21 +449,33 @@ func (s *Server) handleRenewCertificate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadGateway, "validation_failed", err.Error())
 		return
 	}
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	csr, _ := ca.BuildCSR(c.CommonName, names, key)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate a leaf key")
+		return
+	}
+	csr, err := ca.BuildCSR(c.CommonName, names, key)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not build the CSR")
+		return
+	}
 	certPEM, chains, err := s.ca.FinalizeOrder(r.Context(), acc, orderURL, csr)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "finalize_failed", err.Error())
 		return
 	}
-	newCert, serial, _ := ca.ParseCertificate(certPEM)
+	newCert, serial, err := ca.ParseCertificate(certPEM)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "the issued certificate could not be parsed")
+		return
+	}
 
 	// The certificate is signed again with the online Intermediate CA, so
 	// that it carries the basic constraints and the key usage a server
 	// certificate needs. The public key, the serial and the validity stay
 	// the same.
 	originalPEM := certPEM
-	certPEM = string(s.resignIssued([]byte(certPEM), newCert.NotBefore, newCert.NotAfter))
+	certPEM = string(s.resignIssued([]byte(certPEM), newCert.NotBefore, newCert.NotAfter, s.cfg.DefaultCertificateProfile))
 	if resigned, _, err := ca.ParseCertificate(certPEM); err == nil {
 		newCert = resigned
 	}

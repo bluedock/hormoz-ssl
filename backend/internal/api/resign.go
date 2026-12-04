@@ -139,11 +139,14 @@ var _ = asn1.NullRawValue
 // The re-signing is skipped when the material is not configured, so the
 // platform still works in a deployment where the CA key is not reachable
 // from the API.
-func (s *Server) resignIssued(certPEM []byte, notBefore, notAfter time.Time) []byte {
+func (s *Server) resignIssued(certPEM []byte, notBefore, notAfter time.Time, profileName string) []byte {
 	if s.crlIssuer == nil || s.crlKey == nil {
 		return certPEM
 	}
-	profile, err := ca.ProfileByName(s.certificateProfile)
+	// The profile is passed per request. A mutable field on Server caused a
+	// data race: concurrent issuances could apply another request's profile
+	// (and therefore the wrong key usages) to a certificate.
+	profile, err := ca.ProfileByName(profileName)
 	if err != nil {
 		profile, _ = ca.ProfileByName("tlsserver")
 	}

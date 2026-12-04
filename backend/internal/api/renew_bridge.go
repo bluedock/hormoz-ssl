@@ -67,7 +67,7 @@ func (s *Server) RenewCertificate(ctx context.Context, c store.Certificate, owne
 	// certificate needs. The public key, the serial and the validity stay
 	// the same.
 	originalPEM := certPEM
-	certPEM = string(s.resignIssued([]byte(certPEM), newCert.NotBefore, newCert.NotAfter))
+	certPEM = string(s.resignIssued([]byte(certPEM), newCert.NotBefore, newCert.NotAfter, s.cfg.DefaultCertificateProfile))
 	if resigned, _, err := parseCert(certPEM); err == nil {
 		newCert = resigned
 	}

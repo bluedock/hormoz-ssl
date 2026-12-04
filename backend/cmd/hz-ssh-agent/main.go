@@ -204,7 +204,11 @@ func (a *agent) sign(ctx context.Context, req signRequest) (string, error) {
 		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("the authority answered %d: %s", resp.StatusCode, content.String()[:200])
+		body := content.String()
+		if len(body) > 200 {
+			body = body[:200]
+		}
+		return "", fmt.Errorf("the authority answered %d: %s", resp.StatusCode, body)
 	}
 
 	var answer struct {

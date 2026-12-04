@@ -7,10 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"crypto/x509"
+	"log/slog"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // The ACME proxy of the platform.
@@ -60,6 +62,10 @@ func newACMEProxy(upstream, publicURL string, trustFiles []string) *acmeProxy {
 		}
 		if loaded {
 			tlsConfig.RootCAs = pool
+		} else {
+			// Failing open to the system pool would allow a MITM with any
+			// publicly trusted certificate to impersonate the authority.
+			slog.Error("no ACME trust file could be loaded; the system trust store will be used")
 		}
 	}
 
@@ -69,7 +75,7 @@ func newACMEProxy(upstream, publicURL string, trustFiles []string) *acmeProxy {
 	return &acmeProxy{
 		upstream: strings.TrimRight(upstream, "/"),
 		publicURL: strings.TrimRight(publicURL, "/"),
-		client:   &http.Client{Transport: transport},
+		client:   &http.Client{Transport: transport, Timeout: 30 * time.Second},
 	}
 }
 
@@ -90,7 +96,9 @@ func (p *acmeProxy) handle(w http.ResponseWriter, r *http.Request) {
 	// that as a malformed request.
 	var requestBody []byte
 	if r.Body != nil {
-		bodyBytes, readErr := io.ReadAll(r.Body)
+		// Unauthenticated route: bound the body to avoid unbounded memory
+		// growth from a hostile client.
+		bodyBytes, readErr := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		requestBody = bodyBytes
 		if readErr != nil {
 			writeError(w, http.StatusBadGateway, "acme_error", "could not read the request")
@@ -109,7 +117,12 @@ func (p *acmeProxy) handle(w http.ResponseWriter, r *http.Request) {
 	// The check happens here, before the request reaches the authority,
 	// because the keys of the bindings belong to the platform.
 	bindingKey := ""
-	if p.eab != nil && r.Method == http.MethodPost {
+	// External Account Binding is only a field of newAccount requests.
+	// Checking it on every POST broke newOrder, finalize, revokeCert and
+	// every other ACME operation on a provisioner that requires EAB.
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	isNewAccount := len(parts) > 0 && (parts[len(parts)-1] == "new-account" || parts[len(parts)-1] == "newAccount")
+	if p.eab != nil && r.Method == http.MethodPost && isNewAccount {
 		if provisioner, ok := acmeProvisionerOf(r.URL.Path); ok {
 			kid, err := p.eab(r.Context(), provisioner, requestBody)
 			if err != nil {

@@ -222,8 +222,10 @@ services:
     volumes:
       - challenge-webroot:/challenge
       - challenge-state:/state
-    ports:
-      - "80:80"
+    # The responder is internal only. Publishing port 80 exposes ACME
+    # tokens and contradicts its stated security boundary.
+    expose:
+      - "80"
     networks:
       hormoz-app:
         aliases:

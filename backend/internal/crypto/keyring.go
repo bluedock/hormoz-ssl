@@ -21,8 +21,9 @@ import (
 // salt is the per-deployment key derivation salt. When nil, a fixed
 // legacy salt is used for backward compatibility.
 type Keyring struct {
-	aead cipher.AEAD
-	salt []byte
+	aead   cipher.AEAD
+	salt   []byte
+	secret string
 }
 
 // NewKeyring builds a keyring from a base64 (or raw) secret and an optional
@@ -40,7 +41,7 @@ func NewKeyring(secret string, salt []byte) (*Keyring, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keyring{aead: aead, salt: salt}, nil
+	return &Keyring{aead: aead, salt: salt, secret: secret}, nil
 }
 
 // deriveKeyringKey derives an encryption key from the secret using Argon2id.
@@ -143,8 +144,10 @@ func (k *Keyring) OpenAndUnwrap(sealed string) ([]byte, error) {
 		}
 	}
 	// Re-derive the AEAD with the envelope's salt to support cross-salt
-	// decryption of legacy values.
-	key := deriveKeyringKey("", salt)
+	// decryption of legacy values. The configured secret must be used here:
+	// deriving from an empty string made every envelope decryptable by
+	// anyone who could read the database.
+	key := deriveKeyringKey(k.secret, salt)
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err

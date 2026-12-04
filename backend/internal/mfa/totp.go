@@ -65,7 +65,7 @@ func Verify(secret Secret, code string, at time.Time) error {
 	if len(code) != Digits {
 		return fmt.Errorf("the code must have %d digits", Digits)
 	}
-	for _, delta := range []int64{0, -1, 1, -2, 2} {
+	for delta := -Skew; delta <= Skew; delta++ {
 		expected, err := Code(secret, at.Add(time.Duration(delta)*Period*time.Second))
 		if err != nil {
 			return err

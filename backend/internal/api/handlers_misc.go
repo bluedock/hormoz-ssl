@@ -297,6 +297,14 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
 		return
 	}
+	// Load the target by the ID from the path before updating. The old code
+	// looked up req.Username from the JSON body, which is usually empty and
+	// could revoke an unrelated user's sessions.
+	oldUser, err := s.store.GetUserByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
 	hash := ""
 	if req.Password != "" {
 		h, err := auth.HashPasswordDefault(req.Password)
@@ -312,14 +320,11 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// Revoke all sessions if the role changed (session fixation protection:
 	// a downgraded user must not retain an elevated session).
-	if req.Role != "" {
-		oldUser, _, err := s.store.GetUserByUsername(r.Context(), req.Username)
-		if err == nil && oldUser.Role != req.Role {
-			if err := s.store.RevokeAllUserSessions(r.Context(), id); err != nil {
-				slog.Warn("failed to revoke sessions after role change", "user_id", id, "error", err)
-			}
-			s.auditEvent(r, s.principal(r), "user.session_revoked", "user", fmt.Sprint(id), "revoked", map[string]any{"old_role": oldUser.Role, "new_role": req.Role})
+	if req.Role != "" && oldUser.Role != req.Role {
+		if err := s.store.RevokeAllUserSessions(r.Context(), id); err != nil {
+			slog.Warn("failed to revoke sessions after role change", "user_id", id, "error", err)
 		}
+		s.auditEvent(r, s.principal(r), "user.session_revoked", "user", fmt.Sprint(id), "revoked", map[string]any{"old_role": oldUser.Role, "new_role": req.Role})
 	}
 	s.auditEvent(r, s.principal(r), "user.update", "user", fmt.Sprint(id), "success", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
@@ -377,9 +382,26 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate the key")
 		return
 	}
-	scopes := req.Scopes
+	// An API key may never carry more authority than the principal that
+	// created it. Without this check, a narrow-but-write-capable account
+	// could mint a long-lived "*" key.
+	allowed := map[string]bool{}
+	for _, scope := range p.Scopes {
+		allowed[scope] = true
+	}
+	scopes := make([]string, 0, len(req.Scopes))
+	for _, scope := range req.Scopes {
+		if allowed[scope] {
+			scopes = append(scopes, scope)
+		}
+	}
 	if len(scopes) == 0 {
-		scopes = []string{"certificates.read"}
+		if allowed["certificates.read"] || allowed["*"] {
+			scopes = []string{"certificates.read"}
+		} else {
+			writeError(w, http.StatusForbidden, "forbidden", "no requested scope is available to this principal")
+			return
+		}
 	}
 	var expires *time.Time
 	if req.Expires != nil && *req.Expires != "" {

@@ -53,6 +53,7 @@ type Config struct {
 	AdminPassword string
 
 	// Auth
+	CookieSecure        bool
 	JWTSecret           string
 	KeyringSecret       string
 	SessionTTL          time.Duration
@@ -89,6 +90,11 @@ type Config struct {
 	OCSPIssuerKeyPass string
 	OCSPNonceExpiry time.Duration
 
+	// DevResetToken exposes password-reset tokens in the API response.
+	// It exists only for local development and must never be enabled in
+	// production: it hands a working account-takeover token to any caller.
+	DevResetToken bool
+
 	// Multi factor authentication
 	MFARequired bool
 	MFAIssuer   string
@@ -124,6 +130,7 @@ func Load() (*Config, error) {
 		DefaultCertificateProfile: env("HORMOZ_DEFAULT_CERTIFICATE_PROFILE", "tlsserver"),
 		SSHAgentURL:              env("HORMOZ_SSH_AGENT_URL", "http://ssh-agent:9100"),
 		AdminPassword:        env("HORMOZ_ADMIN_PASSWORD", ""),
+		CookieSecure:         envBool("HORMOZ_COOKIE_SECURE", true),
 		JWTSecret:            env("HORMOZ_JWT_SECRET", ""),
 		KeyringSecret:       env("HORMOZ_KEYRING_SECRET", ""),
 		SessionTTL:           envDuration("HORMOZ_SESSION_TTL", 12*time.Hour),
@@ -154,6 +161,7 @@ func Load() (*Config, error) {
 		OCSPIssuerKey:        env("HORMOZ_OCSP_ISSUER_KEY", ""),
 		OCSPIssuerKeyPass:    env("HORMOZ_OCSP_ISSUER_KEY_PASS", ""),
 		OCSPNonceExpiry:      envDuration("HORMOZ_OCSP_NONCE_EXPIRY", 4*time.Hour),
+		DevResetToken:        envBool("HORMOZ_DEV_RESET_TOKEN", false),
 		MFARequired:          envBool("HORMOZ_MFA_REQUIRED", false),
 		MFAIssuer:            env("HORMOZ_MFA_ISSUER", "Hormoz SSL"),
 		BootstrapAdminUser:   env("HORMOZ_BOOTSTRAP_ADMIN_USER", "admin"),

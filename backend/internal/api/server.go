@@ -51,11 +51,6 @@ type Server struct {
 	// rewrites the addresses of the directory.
 	acmeProxy *acmeProxy
 
-	// certificateProfile is the profile of the certificate that is being
-	// issued. It decides the key usage and the extended key usage that
-	// the certificate carries.
-	certificateProfile string
-
 	// sshAgent talks to the agent that signs the certificates of the
 	// ssh. The agent holds the private key of the provisioner, so the
 	// key never reaches the platform and never reaches the authority.
@@ -85,7 +80,6 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 	// happens in the proxy, before the request reaches the authority.
 	s.acmeProxy.eab = s.verifyEAB
 	s.acmeProxy.bind = s.bindEAB
-	s.certificateProfile = cfg.DefaultCertificateProfile
 
 	// The agent of the ssh. It sits on the internal network of the
 	// stack and holds the key of the provisioner that signs the
@@ -183,7 +177,7 @@ func (s *Server) routes() {
 
 	// auth
 	s.mux.HandleFunc("/api/v1/auth/login", s.handleLogin)
-	s.mux.HandleFunc("/api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("/api/v1/auth/logout", s.auth("", s.handleLogout))
 	s.mux.HandleFunc("/api/v1/auth/me", s.auth("certificates.read", s.handleMe))
 	s.mux.HandleFunc("/api/v1/auth/password", s.auth("", s.handleChangePassword))
 	s.mux.HandleFunc("/api/v1/auth/password/reset/request", s.handlePasswordResetRequest)
@@ -257,11 +251,12 @@ const (
 
 // Principal is the authenticated caller.
 type Principal struct {
-	UserID   int
-	Username string
-	Role     string
-	Scopes   []string
-	APIKey   bool
+	UserID    int
+	Username  string
+	Role      string
+	Scopes    []string
+	APIKey    bool
+	SessionID string
 }
 
 // HasPermission reports whether the principal holds a permission.
@@ -282,7 +277,8 @@ func (s *Server) auth(required string, next http.HandlerFunc) http.HandlerFunc {
 		principal, err := s.authenticate(r)
 		if err != nil {
 			s.auditEvent(r, nil, "auth.denied", "auth", "", "denied", map[string]any{"error": err.Error()})
-			writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+			clearSessionCookie(w, s.cfg.CookieSecure)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
 			return
 		}
 		if !principal.HasPermission(required) {
@@ -297,11 +293,30 @@ func (s *Server) auth(required string, next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) authenticate(r *http.Request) (*Principal, error) {
+	tok := ""
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+		tok = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	} else if c, err := r.Cookie("hormoz_session"); err == nil {
+		// The dashboard keeps the session in an HttpOnly cookie. A custom
+		// header is required on state-changing requests so a cross-site
+		// form cannot reuse the cookie (the header cannot be sent cross-site
+		// without a CORS preflight, which the allowlist rejects).
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+				return nil, errAuth("CSRF check failed")
+			}
+		}
+		tok = c.Value
+	}
+	if tok != "" {
 		if strings.HasPrefix(tok, "hsk_") {
 			// API key authentication: look up by prefix, then verify each
 			// candidate's Argon2id PHC string against the presented key.
+			// A prefix is 12 characters ("hsk_" + 8 chars of the key); reject
+			// shorter values before slicing to avoid a slice-bounds panic.
+			if len(tok) < 12 {
+				return nil, errAuth("invalid API key")
+			}
 			prefix := tok[:12]
 			candidates, err := s.store.LookupAPIKeyByPrefix(r.Context(), prefix)
 			if err != nil {
@@ -319,7 +334,26 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 				if u.Status != "active" {
 					return nil, errAuth("user account is not active")
 				}
-				return &Principal{UserID: u.ID, Username: u.Username, Role: c.Role, Scopes: c.Scopes, APIKey: true}, nil
+				// API key scopes are constrained by the owner's current role.
+				// A stored key cannot outlive a role downgrade.
+				current, err := s.store.RolePermissions(r.Context(), u.Role)
+				if err != nil {
+					return nil, err
+				}
+				allowed := map[string]bool{}
+				for _, perm := range current {
+					allowed[perm] = true
+				}
+				scopes := make([]string, 0, len(c.Scopes))
+				for _, scope := range c.Scopes {
+					if allowed[scope] || allowed["*"] {
+						scopes = append(scopes, scope)
+					}
+				}
+				if len(scopes) == 0 {
+					return nil, errAuth("API key has no valid scopes")
+				}
+				return &Principal{UserID: u.ID, Username: u.Username, Role: u.Role, Scopes: scopes, APIKey: true}, nil
 			}
 			return nil, errAuth("invalid API key")
 		}
@@ -327,12 +361,15 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 		if err != nil {
 			return nil, err
 		}
-		// Check if session is revoked
-		if claims.ID != "" {
-			valid, err := s.store.IsSessionValid(r.Context(), claims.ID)
-			if err != nil || !valid {
-				return nil, errAuth("session revoked or expired")
-			}
+		// Every token must carry a server-side session. The session ID lives
+		// in the "sid" claim (Claims.SessionID), not in the JWT "jti" claim.
+		// Using claims.ID here made all revocation checks dead code.
+		if claims.SessionID == "" {
+			return nil, errAuth("token has no session")
+		}
+		valid, err := s.store.IsSessionValid(r.Context(), claims.SessionID)
+		if err != nil || !valid {
+			return nil, errAuth("session revoked or expired")
 		}
 		u, err := s.store.GetUserByID(r.Context(), claims.UserID)
 		if err != nil {
@@ -345,7 +382,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Principal{UserID: u.ID, Username: u.Username, Role: u.Role, Scopes: perms}, nil
+		return &Principal{UserID: u.ID, Username: u.Username, Role: u.Role, Scopes: perms, SessionID: claims.SessionID}, nil
 	}
 	return nil, errAuth("missing bearer token")
 }
@@ -578,8 +615,10 @@ func newRateLimiter(globalRPS float64, globalBurst int) *rateLimiter {
 		globalLimit:    globalRPS,
 		globalBurst:    globalBurst,
 		endpointLimits: map[string]endpointLimit{
-			"/api/v1/auth/login":        {rps: 5, burst: 10},
-			"/api/v1/auth/mfa/verify":   {rps: 10, burst: 20},
+			"/api/v1/auth/login":                  {rps: 5, burst: 10},
+			"/api/v1/auth/mfa/verify":             {rps: 10, burst: 20},
+			"/api/v1/auth/password/reset/request": {rps: 1, burst: 3},
+			"/api/v1/auth/password/reset/confirm": {rps: 1, burst: 3},
 			"/api/v1/auth/password":     {rps: 3, burst: 5},
 			"/api/v1/users":             {rps: 20, burst: 50},
 			"/api/v1/api-keys":          {rps: 10, burst: 20},
@@ -617,7 +656,9 @@ func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
 				}
 			}
 		}
-		return true
+		// No early return: a new visitor must go through the same
+		// accounting as every other request. The old short circuit gave
+		// a free request to any client that rotated its limiter key.
 	}
 
 	// Global limit
@@ -653,20 +694,10 @@ func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
 		v.endpointTokens[path] = etokens - 1
 	}
 
-	// API key specific limit
-	if isAPIKey {
-		if akLimit, ok := rl.apiKeyLimits["default"]; ok {
-			// Use a separate token bucket for API keys (could be per-key in future)
-			atokens := v.tokens // reuse global for now, but tracked separately in real impl
-			atokens += now.Sub(v.last).Seconds() * akLimit.rps
-			if atokens > float64(akLimit.burst) {
-				atokens = float64(akLimit.burst)
-			}
-			if atokens < 1 {
-				return false
-			}
-		}
-	}
+	// API keys are limited by the per-endpoint and global buckets above.
+	// The old "per-API-key" block neither stored nor decremented its
+	// tokens, so it was a no-op that gave a false sense of protection.
+	_ = isAPIKey
 
 	return true
 }

@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 .admin-credentials
+.admin-totp-*
+.state/
+deployment/caddy/certs/*.crt
 backups/
 *.enc
 *.pass
