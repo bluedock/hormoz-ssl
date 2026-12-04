@@ -21,9 +21,10 @@ import (
 	"github.com/hormoz-ssl/backend/internal/audit"
 	"github.com/hormoz-ssl/backend/internal/auth"
 	"github.com/hormoz-ssl/backend/internal/ca"
-	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
-	"github.com/hormoz-ssl/backend/internal/crl"
 	"github.com/hormoz-ssl/backend/internal/config"
+	"github.com/hormoz-ssl/backend/internal/crl"
+	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
+	"github.com/hormoz-ssl/backend/internal/notify"
 	"github.com/hormoz-ssl/backend/internal/renewal"
 	"github.com/hormoz-ssl/backend/internal/sshagent"
 	"github.com/hormoz-ssl/backend/internal/store"
@@ -54,12 +55,33 @@ type Server struct {
 	// sshAgent talks to the agent that signs the certificates of the
 	// ssh. The agent holds the private key of the provisioner, so the
 	// key never reaches the platform and never reaches the authority.
-	sshAgent *sshagent.Client
+	sshAgent   *sshagent.Client
 	frontendFS embed.FS
+
+	// notifier reports security events. It is injected by main together with
+	// the mailer used by the renewal engine.
+	notifier notifySender
+	notifyTo []string
+	notifyMu sync.Mutex
+	notifyAt map[string]time.Time
+}
+
+// notifySender is the part of the mailer the API needs. Keeping the interface
+// here makes the SMTP transport replaceable in tests.
+type notifySender interface {
+	Send(ctx context.Context, msg notify.Message) error
 }
 
 // SetRenewalEngine injects the renewal engine used by the manual renewal trigger.
 func (s *Server) SetRenewalEngine(e *renewal.Engine) { s.renewal = e }
+
+// SetNotifier enables notifications for security events such as lockouts and
+// denied requests. The sender is throttled so a flood of failed logins cannot
+// turn into a mail bomb.
+func (s *Server) SetNotifier(sender notifySender, to []string) {
+	s.notifier = sender
+	s.notifyTo = append([]string(nil), to...)
+}
 
 // New wires the server.
 func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.Client, kr hormozcrypto.Sealer, frontendFS embed.FS) *Server {
@@ -69,10 +91,11 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 		store:      st,
 		audit:      au,
 		ca:         caClient,
-		tokens:     auth.NewTokenIssuer(cfg.JWTSecret, cfg.SessionTTL),
+		tokens:     auth.NewTokenIssuerWithPrevious(cfg.JWTSecret, cfg.JWTSecretPrevious, cfg.SessionTTL),
 		limiter:    newRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 		mux:        http.NewServeMux(),
 		frontendFS: frontendFS,
+		notifyAt:   make(map[string]time.Time),
 	}
 	s.acmeProxy = newACMEProxy(cfg.StepCAServer, cfg.PublicACMEURL, cfg.StepCATrustFiles)
 	// The check of the external account binding of the ACME protocol.
@@ -95,7 +118,7 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 func (s *Server) Handler() http.Handler {
 	// Create a handler that serves the frontend for non-API routes
 	frontendHandler := http.FileServer(http.FS(s.frontendFS))
-	
+
 	// Custom handler that routes API requests to the mux and frontend requests to the static file server
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// API routes and health checks go to the mux
@@ -112,20 +135,20 @@ func (s *Server) Handler() http.Handler {
 			s.mux.ServeHTTP(w, r)
 			return
 		}
-		
+
 		// CSP report and security.txt
 		if r.URL.Path == "/api/v1/csp-report" || r.URL.Path == "/.well-known/security.txt" {
 			s.mux.ServeHTTP(w, r)
 			return
 		}
-		
+
 		// Everything else serves the frontend (SPA)
 		// Try to serve the requested file, fall back to index.html
 		path := r.URL.Path
 		if path == "/" || path == "" {
 			path = "/index.html"
 		}
-		
+
 		// Check if file exists in embedded FS
 		if _, err := s.frontendFS.Open(strings.TrimPrefix(path, "/")); err == nil {
 			frontendHandler.ServeHTTP(w, r)
@@ -135,8 +158,8 @@ func (s *Server) Handler() http.Handler {
 			frontendHandler.ServeHTTP(w, r)
 		}
 	})
-	
-	return s.recoverer(s.requestLogger(s.securityHeaders(s.cors(s.limiter.Middleware(handler)))))
+
+	return s.recoverer(s.requestIDMiddleware(s.requestLogger(s.securityHeaders(s.cors(s.limiter.Middleware(handler))))))
 }
 
 func (s *Server) routes() {
@@ -247,6 +270,7 @@ type ctxKey string
 const (
 	ctxPrincipal ctxKey = "principal"
 	ctxToken     ctxKey = "token"
+	ctxRequestID ctxKey = "request_id"
 )
 
 // Principal is the authenticated caller.
@@ -277,6 +301,7 @@ func (s *Server) auth(required string, next http.HandlerFunc) http.HandlerFunc {
 		principal, err := s.authenticate(r)
 		if err != nil {
 			s.auditEvent(r, nil, "auth.denied", "auth", "", "denied", map[string]any{"error": err.Error()})
+			s.notifySecurityEvent(r, "auth.denied", "a request was rejected because authentication failed")
 			clearSessionCookie(w, s.cfg.CookieSecure)
 			writeError(w, http.StatusUnauthorized, "unauthorized", "unauthorized")
 			return
@@ -284,6 +309,7 @@ func (s *Server) auth(required string, next http.HandlerFunc) http.HandlerFunc {
 		if !principal.HasPermission(required) {
 			s.auditEvent(r, principal, "auth.denied", "auth", "", "denied",
 				map[string]any{"required": required})
+			s.notifySecurityEvent(r, "auth.forbidden", "an authenticated caller lacked a required permission")
 			writeError(w, http.StatusForbidden, "forbidden", "missing permission: "+required)
 			return
 		}
@@ -500,6 +526,90 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 	})
 }
 
+// requestIDMiddleware attaches a correlation ID to every response and log
+// entry. An inbound X-Request-ID is accepted only when it is a short opaque
+// token, so a caller cannot inject newlines into the logs or claim a
+// foreign request ID.
+func (s *Server) requestIDMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-ID")
+		if !validRequestID(id) {
+			var err error
+			id, err = auth.RandomToken(16)
+			if err != nil {
+				id = fmt.Sprintf("unavailable-%d", time.Now().UnixNano())
+			}
+		}
+		w.Header().Set("X-Request-ID", id)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxRequestID, id)))
+	})
+}
+
+func validRequestID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == ':' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func requestIDFrom(r *http.Request) string {
+	id, _ := r.Context().Value(ctxRequestID).(string)
+	return id
+}
+
+// notifySecurityEvent reports a security-relevant event by mail. The sender
+// is throttled per event kind: a brute-force attempt must not become a
+// mail bomb. No credentials or tokens are ever included in the message.
+func (s *Server) notifySecurityEvent(r *http.Request, action, detail string) {
+	if s.notifier == nil || len(s.notifyTo) == 0 {
+		return
+	}
+	now := time.Now()
+	s.notifyMu.Lock()
+	if s.notifyAt == nil {
+		s.notifyAt = make(map[string]time.Time)
+	}
+	if last, ok := s.notifyAt[action]; ok && now.Sub(last) < time.Minute {
+		s.notifyMu.Unlock()
+		return
+	}
+	s.notifyAt[action] = now
+	if len(s.notifyAt) > 256 {
+		for k, at := range s.notifyAt {
+			if now.Sub(at) > time.Hour {
+				delete(s.notifyAt, k)
+			}
+		}
+	}
+	s.notifyMu.Unlock()
+
+	// Copy the request data before the goroutine starts: handlers may return
+	// and the server may recycle the request at any moment.
+	ip := clientIP(r)
+	id := requestIDFrom(r)
+	to := append([]string(nil), s.notifyTo...)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		msg := notify.Message{
+			To:      to,
+			Subject: "Hormoz SSL security event: " + action,
+			Body: fmt.Sprintf("Action: %s\nDetail: %s\nIP: %s\nRequest ID: %s\nTime: %s\n",
+				action, detail, ip, id, now.UTC().Format(time.RFC3339)),
+		}
+		if err := s.notifier.Send(ctx, msg); err != nil {
+			slog.Warn("security notification failed", "action", action, "error", err)
+		}
+	}()
+}
+
 func (s *Server) requestLogger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -508,7 +618,7 @@ func (s *Server) requestLogger(next http.Handler) http.Handler {
 		slog.Info("http",
 			"method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
-			"ip", clientIP(r))
+			"ip", clientIP(r), "request_id", requestIDFrom(r))
 	})
 }
 
@@ -563,9 +673,16 @@ func pathInt(r *http.Request, name string) (int, bool) {
 }
 
 func (s *Server) auditEvent(r *http.Request, p *Principal, action, resource, resourceID, status string, details map[string]any) {
+	// Copy so the caller's map is untouched and every audit row carries the
+	// correlation ID of the request that produced it.
+	withID := make(map[string]any, len(details)+1)
+	for k, v := range details {
+		withID[k] = v
+	}
+	withID["request_id"] = requestIDFrom(r)
 	ev := audit.Event{
 		Action: action, Resource: resource, ResourceID: resourceID, Status: status,
-		IPAddress: clientIP(r), UserAgent: r.UserAgent(), Details: details,
+		IPAddress: clientIP(r), UserAgent: r.UserAgent(), Details: withID,
 	}
 	if p != nil {
 		ev.ActorID = &p.UserID
@@ -585,12 +702,12 @@ func errAuth(msg string) error { return authError(msg) }
 // ---- improved rate limiter ----
 
 type rateLimiter struct {
-	mu           sync.Mutex
-	globalLimit  float64
-	globalBurst  int
+	mu             sync.Mutex
+	globalLimit    float64
+	globalBurst    int
 	endpointLimits map[string]endpointLimit
-	visitors     map[string]*visitor
-	apiKeyLimits map[string]apiKeyLimit
+	visitors       map[string]*visitor
+	apiKeyLimits   map[string]apiKeyLimit
 }
 
 type endpointLimit struct {
@@ -604,28 +721,30 @@ type apiKeyLimit struct {
 }
 
 type visitor struct {
-	tokens     float64
-	last       time.Time
+	tokens         float64
+	last           time.Time
 	endpointTokens map[string]float64
 	endpointLast   map[string]time.Time
+	apiKeyTokens   float64
+	apiKeyLast     time.Time
 }
 
 func newRateLimiter(globalRPS float64, globalBurst int) *rateLimiter {
 	return &rateLimiter{
-		globalLimit:    globalRPS,
-		globalBurst:    globalBurst,
+		globalLimit: globalRPS,
+		globalBurst: globalBurst,
 		endpointLimits: map[string]endpointLimit{
 			"/api/v1/auth/login":                  {rps: 5, burst: 10},
 			"/api/v1/auth/mfa/verify":             {rps: 10, burst: 20},
 			"/api/v1/auth/password/reset/request": {rps: 1, burst: 3},
 			"/api/v1/auth/password/reset/confirm": {rps: 1, burst: 3},
-			"/api/v1/auth/password":     {rps: 3, burst: 5},
-			"/api/v1/users":             {rps: 20, burst: 50},
-			"/api/v1/api-keys":          {rps: 10, burst: 20},
-			"/api/v1/certificates":      {rps: 30, burst: 60},
-			"/api/v1/domains":           {rps: 20, burst: 40},
-			"/api/v1/acme/accounts":     {rps: 10, burst: 20},
-			"/api/v1/acme/directory":    {rps: 50, burst: 100},
+			"/api/v1/auth/password":               {rps: 3, burst: 5},
+			"/api/v1/users":                       {rps: 20, burst: 50},
+			"/api/v1/api-keys":                    {rps: 10, burst: 20},
+			"/api/v1/certificates":                {rps: 30, burst: 60},
+			"/api/v1/domains":                     {rps: 20, burst: 40},
+			"/api/v1/acme/accounts":               {rps: 10, burst: 20},
+			"/api/v1/acme/directory":              {rps: 50, burst: 100},
 		},
 		apiKeyLimits: map[string]apiKeyLimit{
 			"default": {rps: 100, burst: 200},
@@ -694,10 +813,21 @@ func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
 		v.endpointTokens[path] = etokens - 1
 	}
 
-	// API keys are limited by the per-endpoint and global buckets above.
-	// The old "per-API-key" block neither stored nor decremented its
-	// tokens, so it was a no-op that gave a false sense of protection.
-	_ = isAPIKey
+	// API keys carry their own bucket, independent of the source IP. A
+	// caller that rotates addresses still shares the same limit because
+	// the visitor key is derived from the key hash in Middleware.
+	if isAPIKey {
+		limit := rl.apiKeyLimits["default"]
+		v.apiKeyTokens += now.Sub(v.apiKeyLast).Seconds() * limit.rps
+		if v.apiKeyTokens > float64(limit.burst) {
+			v.apiKeyTokens = float64(limit.burst)
+		}
+		v.apiKeyLast = now
+		if v.apiKeyTokens < 1 {
+			return false
+		}
+		v.apiKeyTokens--
+	}
 
 	return true
 }

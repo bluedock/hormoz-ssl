@@ -26,20 +26,22 @@ The output:
 ==> using the passphrase from /root/hormoz-ssl/backups/backup.pass
 ==> encrypting
 
-backup written: /root/hormoz-ssl/backups/hormoz-ssl-20261129T122847Z.tar.gz.enc
+backup written: /root/hormoz-ssl/backups/hormoz-ssl-20261129T122847Z.tar.gz.age
 sha256:         bc1c5d94508bfe37a13ae63af7dfbc425ad315f59f15f7b87498f074b04ad184
 size:           3.7M
 ```
 
-The archive is encrypted with AES-256-CBC and PBKDF2 (600 000 iterations). The
+The archive is encrypted with `age -p`: scrypt key derivation and ChaCha20-Poly1305
+authenticated encryption. The `age` tool must be installed on the host. The
 passphrase is read from `BACKUP_PASSPHRASE` when it is set, otherwise from
-`backups/backup.pass` (created once, mode `0600`).
+`backups/backup.pass` (created once, mode `0600`). There is no silent fallback
+to unauthenticated encryption.
 
 ## Verify the archive
 
 ```bash
 cd /root/hormoz-ssl/backups
-sha256sum -c hormoz-ssl-*.enc.sha256
+sha256sum -c hormoz-ssl-*.age.sha256
 ```
 
 ## Restore
@@ -48,11 +50,12 @@ Always rehearse the restore into a scratch database first:
 
 ```bash
 cd /root/hormoz-ssl
-bash scripts/restore.sh backups/hormoz-ssl-20261129T122847Z.tar.gz.enc hormoz_ssl_restore_test
+bash scripts/verify-backup.sh backups/hormoz-ssl-20261129T122847Z.tar.gz.age hormoz_ssl_restore_test
 ```
 
 ```
-==> decrypting backups/hormoz-ssl-20261129T122847Z.tar.gz.enc
+==> restoring the backup into the scratch database hormoz_ssl_restore_test
+==> decrypting backups/hormoz-ssl-20261129T122847Z.tar.gz.age
 ==> unpacking
 ==> creating the scratch database hormoz_ssl_restore_test
 ==> restoring the database dump into hormoz_ssl_restore_test
@@ -65,7 +68,8 @@ restore verified
   users:    6
 ```
 
-Drop the scratch database when the rehearsal is done:
+`verify-backup.sh` drops the scratch database on exit. Set `KEEP_SCRATCH=1` to
+inspect it, then drop it manually:
 
 ```bash
 docker compose exec postgres psql -U hormoz -d postgres \
@@ -80,10 +84,8 @@ docker compose down
 
 # decrypt the archive into a directory
 mkdir -p /tmp/hz-restore
-BACKUP_PASSPHRASE="$(cat backups/backup.pass)" \
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-  -in backups/hormoz-ssl-<stamp>.tar.gz.enc \
-  -out /tmp/hz-restore/archive.tar.gz
+printf '%s\n' "$(cat backups/backup.pass)" | \
+  age -d -o /tmp/hz-restore/archive.tar.gz backups/hormoz-ssl-<stamp>.tar.gz.age
 
 tar -C /tmp/hz-restore -xzf /tmp/hz-restore/archive.tar.gz
 
@@ -107,15 +109,15 @@ The backup script does not delete old archives. A simple retention policy:
 
 ```bash
 cd /root/hormoz-ssl
-find backups -name 'hormoz-ssl-*.enc' -mtime +30 -delete
-find backups -name 'hormoz-ssl-*.enc.sha256' -mtime +30 -delete
+find backups -name 'hormoz-ssl-*.age' -mtime +30 -delete
+find backups -name 'hormoz-ssl-*.age.sha256' -mtime +30 -delete
 ```
 
 Run it daily from cron:
 
 ```cron
 15 3 * * * cd /root/hormoz-ssl && bash scripts/backup.sh >> /var/log/hormoz-backup.log 2>&1
-30 4 * * * cd /root/hormoz-ssl && find backups -name 'hormoz-ssl-*.enc*' -mtime +30 -delete
+30 4 * * * cd /root/hormoz-ssl && find backups -name 'hormoz-ssl-*.age*' -mtime +30 -delete
 ```
 
 Keep the offline Root CA backup **off the server**. The Root CA key must not

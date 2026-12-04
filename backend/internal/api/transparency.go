@@ -98,12 +98,12 @@ func (s *Server) handleTransparencyProof(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"entry":      entry,
-		"after":      after,
-		"head":       head,
-		"algorithm":  "sha256",
-		"verified":   verifyChain(entries),
-		"issued_at":  entry.Timestamp,
+		"entry":     entry,
+		"after":     after,
+		"head":      head,
+		"algorithm": "sha256",
+		"verified":  verifyChain(entries),
+		"issued_at": entry.Timestamp,
 	})
 }
 

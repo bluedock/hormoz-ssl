@@ -38,8 +38,8 @@ chmod 600 .env
 # 3. Start the database and restore into it
 docker compose up -d postgres
 sleep 15
-BACKUP_PASSPHRASE="$(cat backups/backup.pass)" bash scripts/restore.sh \
-  backups/hormoz-ssl-<stamp>.tar.gz.enc   # restores into a scratch database
+BACKUP_PASSPHRASE="$(cat backups/backup.pass)" bash scripts/verify-backup.sh \
+  backups/hormoz-ssl-<stamp>.tar.gz.age   # rehearses into a scratch database
 # then swap the scratch database into place, or restore the dump directly:
 docker compose exec -T postgres pg_restore -U hormoz -d hormoz_ssl --clean --no-owner \
   < /tmp/hz-restore/database.dump
@@ -55,6 +55,14 @@ docker compose ps          # every service must report healthy
 ```
 
 ## Verify the recovery
+
+Rehearse every backup with `scripts/verify-backup.sh` before relying on it.
+The script decrypts the AEAD archive, restores it into a scratch database,
+checks that certificates and users are readable, parses one restored
+certificate with OpenSSL and drops the scratch database. `scripts/restore.sh`
+performs the restore itself when the live database has to be replaced; a
+legacy unauthenticated `.enc` archive is refused unless
+`ALLOW_LEGACY_BACKUP=1` is set after its checksum was verified.
 
 ```bash
 # the API and the CA

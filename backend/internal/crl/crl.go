@@ -26,10 +26,10 @@ type Server struct {
 	gen      Generator
 	cacheTTL time.Duration
 
-	mu       sync.RWMutex
-	cached   []byte
-	fetched  time.Time
-	nextUpd  time.Time
+	mu      sync.RWMutex
+	cached  []byte
+	fetched time.Time
+	nextUpd time.Time
 }
 
 // NewServer builds a CRL server with the given cache lifetime.

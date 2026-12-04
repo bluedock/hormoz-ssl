@@ -3,9 +3,9 @@ package api
 import (
 	"crypto"
 	"crypto/rand"
-	"crypto/x509"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
 	"io"

@@ -8,6 +8,7 @@
 deployment/caddy/certs/*.crt
 backups/
 *.enc
+*.age
 *.pass
 ca/secrets/
 ca/offline-root/

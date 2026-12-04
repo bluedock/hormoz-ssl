@@ -82,10 +82,10 @@ func (s *Server) RenewCertificate(ctx context.Context, c store.Certificate, owne
 		CertificatePEM: originalPEM, SignedPEM: certPEM, ChainPEM: chain,
 		Issuer: newCert.Issuer.String(), Subject: newCert.Subject.String(),
 		NotBefore: newCert.NotBefore, NotAfter: newCert.NotAfter,
-		KeyAlgorithm: newCert.PublicKeyAlgorithm.String(),
+		KeyAlgorithm:       newCert.PublicKeyAlgorithm.String(),
 		SignatureAlgorithm: newCert.SignatureAlgorithm.String(),
-		FingerprintSHA256: fingerprint(newCert),
-		Source: "acme", DomainID: c.DomainID, ACMEAccountID: &accountID,
+		FingerprintSHA256:  fingerprint(newCert),
+		Source:             "acme", DomainID: c.DomainID, ACMEAccountID: &accountID,
 		Status: "active", AutoRenew: c.AutoRenew,
 	}
 	if _, err := s.store.SaveCertificate(ctx, rec); err != nil {

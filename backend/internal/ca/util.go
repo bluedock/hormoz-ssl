@@ -68,8 +68,11 @@ func ValidateDomainName(name string, allowWildcard, allowIP bool) (string, error
 			switch {
 			case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
 			case c == '-':
-			case c == '_':
 			default:
+				// Underscores are legal in some DNS record names (for
+				// example _acme-challenge) but never in a certificate
+				// dNSName. Public CAs reject them and clients cannot
+				// validate them, so they are rejected here.
 				return "", errInvalid("domain label contains an illegal character")
 			}
 		}

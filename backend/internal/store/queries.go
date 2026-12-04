@@ -221,10 +221,10 @@ func (s *Store) CreateSession(ctx context.Context, sessionID string, userID int,
 // The caller must verify the presented key against PHCString using
 // auth.VerifyAPIKey before accepting it.
 type APIKeyCandidate struct {
-	UserID     int
-	Role       string
-	Scopes     []string
-	PHCString  string
+	UserID    int
+	Role      string
+	Scopes    []string
+	PHCString string
 }
 
 // StoreAPIKey persists an API key's Argon2id PHC string.
@@ -447,8 +447,6 @@ func (s *Store) CleanupExpiredMFAChallenges(ctx context.Context) error {
 
 // ---- domains ----
 
-
-
 // CreateDomain inserts a domain.
 func (s *Store) CreateDomain(ctx context.Context, name, verification, provider string, autoRenew bool, renewBefore int, notes string) (*Domain, error) {
 	var d Domain
@@ -517,6 +515,13 @@ func (s *Store) UpdateDomain(ctx context.Context, id int, status, verification, 
 			verified_at = CASE WHEN $3 IN ('http01','dns01','tls-alpn01','manual') AND verified_at IS NULL THEN now() ELSE verified_at END,
 			updated_at = now()
 		WHERE id = $1`, id, status, verification, provider, autoRenew, renewBefore, notes)
+	return err
+}
+
+// UpdateDomainNotes writes back notes whose credential has been sealed on
+// read. No other domain field is touched.
+func (s *Store) UpdateDomainNotes(ctx context.Context, id int, notes string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE domains SET notes=$1, updated_at=now() WHERE id=$2`, notes, id)
 	return err
 }
 

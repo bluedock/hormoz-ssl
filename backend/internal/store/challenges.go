@@ -8,15 +8,15 @@ import (
 
 // ChallengeRecord is a stored ACME challenge.
 type ChallengeRecord struct {
-	ID             int
-	ChallengeURL   string
-	AuthzID        *int
-	Type           string
-	Status         string
-	Token          string
+	ID               int
+	ChallengeURL     string
+	AuthzID          *int
+	Type             string
+	Status           string
+	Token            string
 	KeyAuthorization string
-	ValidatedAt    *time.Time
-	CreatedAt      time.Time
+	ValidatedAt      *time.Time
+	CreatedAt        time.Time
 	// Domain is the name that the challenge belongs to. The record of the
 	// DNS goes under it.
 	Domain string

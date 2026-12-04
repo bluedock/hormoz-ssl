@@ -41,6 +41,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
 		s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "locked"})
+		s.notifySecurityEvent(r, "auth.lockout", "a login was attempted against a locked account")
 		writeError(w, http.StatusTooManyRequests, "account_locked", "account is temporarily locked")
 		return
 	}

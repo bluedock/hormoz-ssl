@@ -25,7 +25,7 @@ type issueRequest struct {
 	Source       string   `json:"source"`
 	// Profile says what the certificate is for, and it decides the key
 	// usage and the extended key usage that the certificate carries.
-	Profile      string   `json:"profile"`
+	Profile string `json:"profile"`
 }
 
 func (s *Server) handleIssueCertificate(w http.ResponseWriter, r *http.Request) {

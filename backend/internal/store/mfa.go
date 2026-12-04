@@ -135,7 +135,6 @@ func (s *Store) GetCertificateBySerial(ctx context.Context, serial string) (*Cer
 	return &c, nil
 }
 
-
 // MarkExpiredCertificates moves the certificates whose validity has ended
 // from active to expired.
 //

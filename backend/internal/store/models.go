@@ -54,37 +54,37 @@ type ACMEAccount struct {
 
 // Certificate is an issued leaf certificate.
 type Certificate struct {
-	ID                  int        `json:"id"`
-	SerialNumber        string     `json:"serial_number"`
-	SerialHex           string     `json:"serial_hex"`
-	CommonName          string     `json:"common_name"`
-	SANs                []string   `json:"sans"`
-	CertificatePEM      string     `json:"certificate_pem,omitempty"`
+	ID             int      `json:"id"`
+	SerialNumber   string   `json:"serial_number"`
+	SerialHex      string   `json:"serial_hex"`
+	CommonName     string   `json:"common_name"`
+	SANs           []string `json:"sans"`
+	CertificatePEM string   `json:"certificate_pem,omitempty"`
 	// SignedPEM is the certificate that the platform signed again with the
 	// online Intermediate CA. It is the one that is served. The original
 	// keeps its own place, because the CA only accepts that one for a
 	// revocation.
-	SignedPEM           string     `json:"-"`
-	ChainPEM            string     `json:"chain_pem,omitempty"`
-	Issuer              string     `json:"issuer"`
-	Subject             string     `json:"subject"`
-	NotBefore           time.Time  `json:"not_before"`
-	NotAfter            time.Time  `json:"not_after"`
-	KeyAlgorithm        string     `json:"key_algorithm"`
-	SignatureAlgorithm  string     `json:"signature_algorithm"`
-	FingerprintSHA256   string     `json:"fingerprint_sha256"`
-	Source              string     `json:"source"`
-	Status              string     `json:"status"`
-	DomainID            *int       `json:"domain_id,omitempty"`
-	ACMEAccountID       *int       `json:"acme_account_id,omitempty"`
-	ACMEOrderID         *int       `json:"acme_order_id,omitempty"`
-	AutoRenew           bool       `json:"auto_renew"`
-	RenewalDeadline     *time.Time `json:"renewal_deadline,omitempty"`
-	RevokedAt           *time.Time `json:"revoked_at,omitempty"`
-	RevocationReason    string     `json:"revocation_reason,omitempty"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ExpiresInDays       int        `json:"expires_in_days"`
+	SignedPEM          string     `json:"-"`
+	ChainPEM           string     `json:"chain_pem,omitempty"`
+	Issuer             string     `json:"issuer"`
+	Subject            string     `json:"subject"`
+	NotBefore          time.Time  `json:"not_before"`
+	NotAfter           time.Time  `json:"not_after"`
+	KeyAlgorithm       string     `json:"key_algorithm"`
+	SignatureAlgorithm string     `json:"signature_algorithm"`
+	FingerprintSHA256  string     `json:"fingerprint_sha256"`
+	Source             string     `json:"source"`
+	Status             string     `json:"status"`
+	DomainID           *int       `json:"domain_id,omitempty"`
+	ACMEAccountID      *int       `json:"acme_account_id,omitempty"`
+	ACMEOrderID        *int       `json:"acme_order_id,omitempty"`
+	AutoRenew          bool       `json:"auto_renew"`
+	RenewalDeadline    *time.Time `json:"renewal_deadline,omitempty"`
+	RevokedAt          *time.Time `json:"revoked_at,omitempty"`
+	RevocationReason   string     `json:"revocation_reason,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	ExpiresInDays      int        `json:"expires_in_days"`
 }
 
 // Revocation records a certificate revocation.
@@ -101,17 +101,17 @@ type Revocation struct {
 
 // AuditEvent is an immutable audit record.
 type AuditEvent struct {
-	ID          int64          `json:"id"`
-	ActorID     *int           `json:"actor_id,omitempty"`
-	ActorLabel  string         `json:"actor_label"`
-	Action      string         `json:"action"`
-	Resource    string         `json:"resource"`
-	ResourceID  string         `json:"resource_id"`
-	Status      string         `json:"status"`
-	IPAddress   string         `json:"ip_address"`
-	UserAgent   string         `json:"user_agent"`
-	Details     map[string]any `json:"details"`
-	CreatedAt   time.Time      `json:"created_at"`
+	ID         int64          `json:"id"`
+	ActorID    *int           `json:"actor_id,omitempty"`
+	ActorLabel string         `json:"actor_label"`
+	Action     string         `json:"action"`
+	Resource   string         `json:"resource"`
+	ResourceID string         `json:"resource_id"`
+	Status     string         `json:"status"`
+	IPAddress  string         `json:"ip_address"`
+	UserAgent  string         `json:"user_agent"`
+	Details    map[string]any `json:"details"`
+	CreatedAt  time.Time      `json:"created_at"`
 }
 
 // SystemSetting is a key/value configuration entry.

@@ -67,12 +67,12 @@ func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"secret": string(secret),
-		"uri":    mfa.ProvisioningURI(secret, p.Username, "Hormoz SSL"),
-		"issuer": "Hormoz SSL",
+		"secret":  string(secret),
+		"uri":     mfa.ProvisioningURI(secret, p.Username, "Hormoz SSL"),
+		"issuer":  "Hormoz SSL",
 		"account": p.Username,
-		"digits": mfa.Digits,
-		"period": mfa.Period,
+		"digits":  mfa.Digits,
+		"period":  mfa.Period,
 	})
 }
 

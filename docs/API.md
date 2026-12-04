@@ -80,7 +80,7 @@ other endpoint.
 | GET | `/api/health` | — | database and CA health (503 when degraded) |
 | GET | `/api/health/live` | — | liveness probe |
 | GET | `/api/health/ready` | — | readiness probe |
-| GET | `/metrics` | — | Prometheus exposition |
+| GET | `/metrics` | private peer or bearer token | Prometheus exposition; not proxied publicly, `HORMOZ_METRICS_TOKEN` adds a token gate |
 
 ### Authentication
 

@@ -54,8 +54,8 @@ func resignLeaf(certPEM []byte, issuer *x509.Certificate, key crypto.Signer,
 		URIs:                  leaf.URIs,
 		BasicConstraintsValid: true,
 		IsCA:                  false,
-		KeyUsage:    keyUsageOf(profile),
-		ExtKeyUsage: extKeyUsageOf(profile),
+		KeyUsage:              keyUsageOf(profile),
+		ExtKeyUsage:           extKeyUsageOf(profile),
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, template, issuer, publicKey, key)
@@ -130,7 +130,6 @@ func asn1Time(t time.Time) time.Time {
 
 var _ = pkix.Name{}
 var _ = asn1.NullRawValue
-
 
 // resignIssued re-signs a certificate that the CA issued, so that it
 // carries the basic constraints and the key usage a server certificate

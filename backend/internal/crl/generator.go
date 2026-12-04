@@ -57,9 +57,9 @@ func BuildRevocationList(
 		// A constant CRL number makes it impossible for relying parties to
 		// tell a newer list from a cached one. A monotonic value based on
 		// the issuance time fixes that without extra state.
-		Number:     big.NewInt(now.UnixNano()),
-		ThisUpdate: now,
-		NextUpdate: next,
+		Number:                    big.NewInt(now.UnixNano()),
+		ThisUpdate:                now,
+		NextUpdate:                next,
 		RevokedCertificateEntries: entries,
 	}
 	der, err := x509.CreateRevocationList(rand.Reader, template, issuer, key)

@@ -27,6 +27,35 @@ func TestJWTIssuedSessionIsVisibleInParsedClaims(t *testing.T) {
 	}
 }
 
+func TestJWTRotationAcceptsOldTokensOnlyDuringTheWindow(t *testing.T) {
+	oldSecret := "a-very-long-test-secret-that-is-over-32-bytes"
+	newSecret := "another-very-long-test-secret-over-32-bytes!!!"
+	oldIssuer := NewTokenIssuer(oldSecret, time.Hour)
+	tok, _, _, err := oldIssuer.Issue(7, "admin", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rotating := NewTokenIssuerWithPrevious(newSecret, oldSecret, time.Hour)
+	if _, err := rotating.Parse(tok); err != nil {
+		t.Fatalf("a token from before the rotation was rejected: %v", err)
+	}
+
+	// New tokens always use the current secret, so dropping the previous
+	// secret kills the old ones without touching the new ones.
+	newToken, _, _, err := rotating.Issue(7, "admin", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled := NewTokenIssuer(newSecret, time.Hour)
+	if _, err := settled.Parse(newToken); err != nil {
+		t.Fatalf("a token minted after the rotation was rejected: %v", err)
+	}
+	if _, err := settled.Parse(tok); err == nil {
+		t.Fatal("a token signed with the retired key was accepted after the window")
+	}
+}
+
 func TestJWTRejectsWrongAudienceAndMethod(t *testing.T) {
 	secret := []byte("a-very-long-test-secret-that-is-over-32-bytes")
 	issuer := NewTokenIssuer(string(secret), time.Hour)

@@ -61,27 +61,27 @@ func argonParamsFromEnv() (time uint32, memory uint32, threads uint8, keyLen uin
 
 var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
-	ErrAccountLocked       = errors.New("account temporarily locked")
-	ErrWeakPassword        = errors.New("password does not meet policy requirements")
+	ErrAccountLocked      = errors.New("account temporarily locked")
+	ErrWeakPassword       = errors.New("password does not meet policy requirements")
 )
 
 // PasswordPolicy defines the password requirements.
 type PasswordPolicy struct {
-	MinLength      int
-	RequireUpper   bool
-	RequireLower   bool
-	RequireNumber  bool
-	RequireSymbol  bool
+	MinLength     int
+	RequireUpper  bool
+	RequireLower  bool
+	RequireNumber bool
+	RequireSymbol bool
 }
 
 // DefaultPasswordPolicy returns a secure default policy.
 func DefaultPasswordPolicy() PasswordPolicy {
 	return PasswordPolicy{
-		MinLength:      14,
-		RequireUpper:   true,
-		RequireLower:   true,
-		RequireNumber:  true,
-		RequireSymbol:  true,
+		MinLength:     14,
+		RequireUpper:  true,
+		RequireLower:  true,
+		RequireNumber: true,
+		RequireSymbol: true,
 	}
 }
 
@@ -257,12 +257,24 @@ func VerifyAPIKey(plain, phcString string) (bool, error) {
 
 // TokenIssuer mints and validates session JWTs.
 type TokenIssuer struct {
-	secret []byte
-	ttl    time.Duration
+	secret   []byte
+	previous []byte
+	ttl      time.Duration
 }
 
 func NewTokenIssuer(secret string, ttl time.Duration) *TokenIssuer {
-	return &TokenIssuer{secret: []byte(secret), ttl: ttl}
+	return NewTokenIssuerWithPrevious(secret, "", ttl)
+}
+
+// NewTokenIssuerWithPrevious accepts tokens signed with the retired secret
+// during a rotation window. New tokens are always signed with the current
+// secret; callers drop the previous secret once the window has passed.
+func NewTokenIssuerWithPrevious(secret, previous string, ttl time.Duration) *TokenIssuer {
+	t := &TokenIssuer{secret: []byte(secret), ttl: ttl}
+	if previous != "" && previous != secret {
+		t.previous = []byte(previous)
+	}
+	return t
 }
 
 func (t *TokenIssuer) Issue(userID int, username, role string) (string, string, time.Time, error) {
@@ -285,12 +297,26 @@ func (t *TokenIssuer) Issue(userID int, username, role string) (string, string, 
 }
 
 func (t *TokenIssuer) Parse(tokenStr string) (*Claims, error) {
+	claims, err := parseToken(tokenStr, t.secret)
+	if err == nil || len(t.previous) == 0 {
+		return claims, err
+	}
+	// A token from before the rotation is still valid until it expires.
+	// It is never re-signed, so it dies naturally at the end of the window.
+	oldClaims, oldErr := parseToken(tokenStr, t.previous)
+	if oldErr != nil {
+		return nil, err
+	}
+	return oldClaims, nil
+}
+
+func parseToken(tokenStr string, secret []byte) (*Claims, error) {
 	claims := &Claims{}
 	tok, err := jwt.ParseWithClaims(tokenStr, claims, func(tok *jwt.Token) (any, error) {
 		if _, ok := tok.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method %v", tok.Header["alg"])
 		}
-		return t.secret, nil
+		return secret, nil
 	}, jwt.WithAudience("hormoz-ssl-api"), jwt.WithIssuer("hormoz-ssl"), jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
 		return nil, err

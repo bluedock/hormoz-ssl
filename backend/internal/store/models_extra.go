@@ -14,12 +14,12 @@ type ACMEOrder struct {
 
 // ACMEAuthorization is a stored ACME authorization.
 type ACMEAuthorization struct {
-	ID         int       `json:"id"`
-	AuthzURL   string    `json:"authz_url"`
-	OrderID    *int      `json:"order_id,omitempty"`
-	Identifier string    `json:"identifier"`
-	Status     string    `json:"status"`
-	Wildcard   bool      `json:"wildcard"`
+	ID         int        `json:"id"`
+	AuthzURL   string     `json:"authz_url"`
+	OrderID    *int       `json:"order_id,omitempty"`
+	Identifier string     `json:"identifier"`
+	Status     string     `json:"status"`
+	Wildcard   bool       `json:"wildcard"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 }
 

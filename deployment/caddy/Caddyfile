@@ -38,9 +38,11 @@
 		reverse_proxy api:8080
 	}
 
-	# Prometheus metrics
+	# Prometheus scrapes the API directly on the internal network. Metrics
+	# reveal certificate and user counts, so they are never proxied to the
+	# public site; the API also rejects scrapes from non-private peers.
 	handle /metrics {
-		reverse_proxy api:8080
+		respond "Not Found" 404
 	}
 
 	handle /docs {

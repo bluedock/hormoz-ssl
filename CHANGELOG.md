@@ -36,8 +36,25 @@ All notable changes to Hormoz SSL will be documented in this file.
 - **Panics:** guarded short response bodies in the SSH agent, DNS provider and
   `hz-ssh-agent`.
 - **Logging:** DNS-01 key authorizations are no longer logged at Info.
-- **Rate limiting:** fixed the first-request bypass and removed a no-op
-  "per-API-key" bucket that gave false assurance; reset endpoints are limited.
+- **Rate limiting:** fixed the first-request bypass; reset endpoints are
+  limited. The per-API-key bucket is now a real, separate token bucket keyed
+  by the hash of the key (100 rps, burst 200), independent of the client IP.
+- **JWT rotation:** `HORMOZ_JWT_SECRET_PREVIOUS` verifies tokens from before a
+  rotation for one session lifetime; new tokens use only the current secret.
+- **Metrics:** `/metrics` is no longer public: the proxy answers 404 and the
+  API accepts only private-network peers, optionally gated by
+  `HORMOZ_METRICS_TOKEN`.
+- **Request IDs:** every response carries `X-Request-ID`; the same ID is in
+  the structured HTTP log and the audit row.
+- **Security notifications:** lockouts and authentication/permission denials
+  go to the configured notification address, throttled per event kind.
+- **DNS credentials:** provider tokens are sealed with the keyring before the
+  domain notes are written; legacy plaintext tokens are resealed on use.
+- **Domain validation:** underscores and other illegal label characters are
+  rejected; wildcard and IP literals follow the certificate policy.
+- **Backups:** archives use `age` AEAD encryption with no unauthenticated
+  fallback; `scripts/verify-backup.sh` rehearses a restore and parses a
+  restored certificate. Legacy `.enc` restores need an explicit opt-in.
 
 ### Installer and scripts
 - `frontend/public/install.sh`: mandatory `HORMOZ_CA_FINGERPRINT` pin; input

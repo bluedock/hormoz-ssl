@@ -56,8 +56,8 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	caHealth, _ := s.ca.Health(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"stats":      st,
-		"ca_health":  caHealth,
+		"stats":        st,
+		"ca_health":    caHealth,
 		"generated_at": time.Now().UTC(),
 	})
 }
@@ -88,7 +88,7 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
 		return
 	}
-	name, err := validateDomain(req.Name)
+	name, err := s.validateDomain(req.Name)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_domain", err.Error())
 		return
@@ -109,7 +109,12 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	if req.AutoRenew != nil {
 		auto = *req.AutoRenew
 	}
-	d, err := s.store.CreateDomain(r.Context(), name, req.Verification, req.DNSProvider, auto, renew, req.Notes)
+	notes, err := s.sealDNSNotes(req.Notes)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	d, err := s.store.CreateDomain(r.Context(), name, req.Verification, req.DNSProvider, auto, renew, notes)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			writeError(w, http.StatusConflict, "domain_exists", "the domain is already registered")
@@ -154,8 +159,18 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
 		return
 	}
+	if req.Verification != "" && !validVerification(req.Verification) {
+		writeError(w, http.StatusBadRequest, "invalid_verification",
+			"verification must be one of http01, dns01, tls-alpn01, manual")
+		return
+	}
+	notes, err := s.sealDNSNotes(req.Notes)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
 	if err := s.store.UpdateDomain(r.Context(), id, req.Status(), req.Verification, req.DNSProvider,
-		req.AutoRenew, req.RenewBeforeDays, req.Notes); err != nil {
+		req.AutoRenew, req.RenewBeforeDays, notes); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not update the domain")
 		return
 	}
@@ -513,13 +528,10 @@ func validVerification(v string) bool {
 	return false
 }
 
-// validateDomain performs syntactic validation using the CA helper.
-func validateDomain(name string) (string, error) {
-	n, err := caValidate(name)
-	if err != nil {
-		return "", err
-	}
-	return n, nil
+// validateDomain applies the same CA rules as certificate issuance: a
+// wildcard or an IP literal is accepted only when the policy allows it.
+func (s *Server) validateDomain(name string) (string, error) {
+	return ca.ValidateDomainName(name, s.cfg.AllowWildcards, s.cfg.AllowIPAddresses)
 }
 
 // handleRootCA serves the certificate of the Root CA.
@@ -582,10 +594,10 @@ func (s *Server) handleRootCAfingerprint(w http.ResponseWriter, r *http.Request)
 	}
 	sum := sha256.Sum256(cert.Raw)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"sha256":       hex.EncodeToString(sum[:]),
+		"sha256":        hex.EncodeToString(sum[:]),
 		"sha256_colons": strings.ToUpper(hex.EncodeToString(sum[:])),
-		"subject":      cert.Subject.String(),
-		"not_after":    cert.NotAfter.Format(time.RFC3339),
+		"subject":       cert.Subject.String(),
+		"not_after":     cert.NotAfter.Format(time.RFC3339),
 	})
 }
 
@@ -625,9 +637,9 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	items := []map[string]any{}
 	for _, p := range ca.Profiles() {
 		items = append(items, map[string]any{
-			"name":              p.Name,
-			"description":       p.Description,
-			"key_usage":         p.KeyUsage(),
+			"name":               p.Name,
+			"description":        p.Description,
+			"key_usage":          p.KeyUsage(),
 			"extended_key_usage": p.ExtendedKeyUsage(),
 		})
 	}

@@ -15,6 +15,9 @@ type Config struct {
 	HTTPAddr      string
 	PublicBaseURL string
 	TrustedProxy  []string
+	// MetricsToken, when set, must be presented as a Bearer token on
+	// /metrics. When it is empty, scrapes are limited to private networks.
+	MetricsToken string
 
 	// Database
 	DatabaseURL string
@@ -49,27 +52,30 @@ type Config struct {
 	// SSHAgentURL is the address of the agent that signs the
 	// certificates of the ssh. The agent holds the key of the
 	// provisioner, so the key never reaches the platform.
-	SSHAgentURL string
+	SSHAgentURL   string
 	AdminPassword string
 
 	// Auth
-	CookieSecure        bool
-	JWTSecret           string
-	KeyringSecret       string
-	SessionTTL          time.Duration
-	MaxLoginTries       int
-	LockoutWindow       time.Duration
-	RateLimitRPS        float64
-	RateLimitBurst      int
-	MaxSessionsPerUser  int
+	CookieSecure bool
+	JWTSecret    string
+	// JWTSecretPrevious is the retired signing key. It is used only to
+	// verify tokens issued before a rotation, never to sign new ones.
+	JWTSecretPrevious  string
+	KeyringSecret      string
+	SessionTTL         time.Duration
+	MaxLoginTries      int
+	LockoutWindow      time.Duration
+	RateLimitRPS       float64
+	RateLimitBurst     int
+	MaxSessionsPerUser int
 
 	// Password policy
-	MinPasswordLength    int
-	RequireUppercase     bool
-	RequireLowercase     bool
-	RequireNumbers       bool
-	RequireSymbols       bool
-	CheckPwnedPasswords  bool
+	MinPasswordLength   int
+	RequireUppercase    bool
+	RequireLowercase    bool
+	RequireNumbers      bool
+	RequireSymbols      bool
+	CheckPwnedPasswords bool
 
 	// Certificate policy
 	DefaultCertDuration time.Duration
@@ -82,13 +88,13 @@ type Config struct {
 	RenewalEnabled  bool
 
 	// Revocation services
-	CRLEnabled      bool
-	CRLRefresh      time.Duration
-	OCSPEnabled     bool
-	OCSPIssuerCert  string
-	OCSPIssuerKey   string
+	CRLEnabled        bool
+	CRLRefresh        time.Duration
+	OCSPEnabled       bool
+	OCSPIssuerCert    string
+	OCSPIssuerKey     string
 	OCSPIssuerKeyPass string
-	OCSPNonceExpiry time.Duration
+	OCSPNonceExpiry   time.Duration
 
 	// DevResetToken exposes password-reset tokens in the API response.
 	// It exists only for local development and must never be enabled in
@@ -110,65 +116,67 @@ type Config struct {
 
 func Load() (*Config, error) {
 	c := &Config{
-		HTTPAddr:             env("HORMOZ_HTTP_ADDR", ":8080"),
-		PublicBaseURL:        env("HORMOZ_PUBLIC_URL", "https://ca.hormoz-ssl.local"),
-		DatabaseURL:          env("HORMOZ_DATABASE_URL", ""),
-		StepCAServer:         env("HORMOZ_STEP_CA_URL", "https://step-ca:9000"),
-		StepCAName:           env("HORMOZ_STEP_CA_NAME", "acme"),
-		StepCARootCAFile:    env("HORMOZ_STEP_CA_ROOT_CA", ""),
-		StepCATrustFiles:    envList("HORMOZ_STEP_CA_TRUST_FILES", ""),
-		PublicCAPath:       env("HORMOZ_PUBLIC_CA_PATH", "/etc/hormoz/ca/root_ca.crt"),
-		PublicCABundlePath: env("HORMOZ_PUBLIC_CA_BUNDLE_PATH", "/etc/hormoz/ca/bundle.pem"),
-		PublicACMEURL:     env("HORMOZ_PUBLIC_ACME_URL", "https://ca.hormoz-ssl.local:9443"),
-		SMTPHost:          env("HORMOZ_SMTP_HOST", ""),
-		SMTPPort:          env("HORMOZ_SMTP_PORT", "587"),
-		SMTPUsername:      env("HORMOZ_SMTP_USERNAME", ""),
-		SMTPPassword:      env("HORMOZ_SMTP_PASSWORD", ""),
-		SMTPFrom:          env("HORMOZ_SMTP_FROM", ""),
-		SMTPStartTLS:      envBool("HORMOZ_SMTP_STARTTLS", true),
-		NotifyTo:          envList("HORMOZ_NOTIFY_TO", ""),
+		HTTPAddr:                  env("HORMOZ_HTTP_ADDR", ":8080"),
+		MetricsToken:              env("HORMOZ_METRICS_TOKEN", ""),
+		PublicBaseURL:             env("HORMOZ_PUBLIC_URL", "https://ca.hormoz-ssl.local"),
+		DatabaseURL:               env("HORMOZ_DATABASE_URL", ""),
+		StepCAServer:              env("HORMOZ_STEP_CA_URL", "https://step-ca:9000"),
+		StepCAName:                env("HORMOZ_STEP_CA_NAME", "acme"),
+		StepCARootCAFile:          env("HORMOZ_STEP_CA_ROOT_CA", ""),
+		StepCATrustFiles:          envList("HORMOZ_STEP_CA_TRUST_FILES", ""),
+		PublicCAPath:              env("HORMOZ_PUBLIC_CA_PATH", "/etc/hormoz/ca/root_ca.crt"),
+		PublicCABundlePath:        env("HORMOZ_PUBLIC_CA_BUNDLE_PATH", "/etc/hormoz/ca/bundle.pem"),
+		PublicACMEURL:             env("HORMOZ_PUBLIC_ACME_URL", "https://ca.hormoz-ssl.local:9443"),
+		SMTPHost:                  env("HORMOZ_SMTP_HOST", ""),
+		SMTPPort:                  env("HORMOZ_SMTP_PORT", "587"),
+		SMTPUsername:              env("HORMOZ_SMTP_USERNAME", ""),
+		SMTPPassword:              env("HORMOZ_SMTP_PASSWORD", ""),
+		SMTPFrom:                  env("HORMOZ_SMTP_FROM", ""),
+		SMTPStartTLS:              envBool("HORMOZ_SMTP_STARTTLS", true),
+		NotifyTo:                  envList("HORMOZ_NOTIFY_TO", ""),
 		DefaultCertificateProfile: env("HORMOZ_DEFAULT_CERTIFICATE_PROFILE", "tlsserver"),
-		SSHAgentURL:              env("HORMOZ_SSH_AGENT_URL", "http://ssh-agent:9100"),
-		AdminPassword:        env("HORMOZ_ADMIN_PASSWORD", ""),
-		CookieSecure:         envBool("HORMOZ_COOKIE_SECURE", true),
-		JWTSecret:            env("HORMOZ_JWT_SECRET", ""),
-		KeyringSecret:       env("HORMOZ_KEYRING_SECRET", ""),
-		SessionTTL:           envDuration("HORMOZ_SESSION_TTL", 12*time.Hour),
-		MaxLoginTries:        envInt("HORMOZ_MAX_LOGIN_TRIES", 5),
-		LockoutWindow:        envDuration("HORMOZ_LOCKOUT_WINDOW", 15*time.Minute),
-		RateLimitRPS:         envFloat("HORMOZ_RATE_LIMIT_RPS", 20),
-		RateLimitBurst:       envInt("HORMOZ_RATE_LIMIT_BURST", 60),
-		MaxSessionsPerUser:   envInt("HORMOZ_MAX_SESSIONS_PER_USER", 10),
+		SSHAgentURL:               env("HORMOZ_SSH_AGENT_URL", "http://ssh-agent:9100"),
+		AdminPassword:             env("HORMOZ_ADMIN_PASSWORD", ""),
+		CookieSecure:              envBool("HORMOZ_COOKIE_SECURE", true),
+		JWTSecret:                 env("HORMOZ_JWT_SECRET", ""),
+		JWTSecretPrevious:         env("HORMOZ_JWT_SECRET_PREVIOUS", ""),
+		KeyringSecret:             env("HORMOZ_KEYRING_SECRET", ""),
+		SessionTTL:                envDuration("HORMOZ_SESSION_TTL", 12*time.Hour),
+		MaxLoginTries:             envInt("HORMOZ_MAX_LOGIN_TRIES", 5),
+		LockoutWindow:             envDuration("HORMOZ_LOCKOUT_WINDOW", 15*time.Minute),
+		RateLimitRPS:              envFloat("HORMOZ_RATE_LIMIT_RPS", 20),
+		RateLimitBurst:            envInt("HORMOZ_RATE_LIMIT_BURST", 60),
+		MaxSessionsPerUser:        envInt("HORMOZ_MAX_SESSIONS_PER_USER", 10),
 
 		// Password policy defaults
-		MinPasswordLength:    envInt("HORMOZ_MIN_PASSWORD_LENGTH", 14),
-		RequireUppercase:     envBool("HORMOZ_REQUIRE_UPPERCASE", true),
-		RequireLowercase:     envBool("HORMOZ_REQUIRE_LOWERCASE", true),
-		RequireNumbers:       envBool("HORMOZ_REQUIRE_NUMBERS", true),
-		RequireSymbols:       envBool("HORMOZ_REQUIRE_SYMBOLS", true),
-		CheckPwnedPasswords:  envBool("HORMOZ_CHECK_PWNED_PASSWORDS", false),
+		MinPasswordLength:   envInt("HORMOZ_MIN_PASSWORD_LENGTH", 14),
+		RequireUppercase:    envBool("HORMOZ_REQUIRE_UPPERCASE", true),
+		RequireLowercase:    envBool("HORMOZ_REQUIRE_LOWERCASE", true),
+		RequireNumbers:      envBool("HORMOZ_REQUIRE_NUMBERS", true),
+		RequireSymbols:      envBool("HORMOZ_REQUIRE_SYMBOLS", true),
+		CheckPwnedPasswords: envBool("HORMOZ_CHECK_PWNED_PASSWORDS", false),
 
-		DefaultCertDuration:  envDuration("HORMOZ_CERT_DURATION", 90*24*time.Hour),
-		RenewBefore:          envDuration("HORMOZ_RENEW_BEFORE", 30*24*time.Hour),
-		AllowWildcards:       envBool("HORMOZ_ALLOW_WILDCARDS", true),
-		AllowIPAddresses:     envBool("HORMOZ_ALLOW_IP_ADDRESSES", true),
-		RenewalInterval:      envDuration("HORMOZ_RENEWAL_INTERVAL", 15*time.Minute),
-		RenewalEnabled:       envBool("HORMOZ_RENEWAL_ENABLED", true),
-		CRLEnabled:           envBool("HORMOZ_CRL_ENABLED", true),
-		CRLRefresh:           envDuration("HORMOZ_CRL_REFRESH", 5*time.Minute),
-		OCSPEnabled:          envBool("HORMOZ_OCSP_ENABLED", true),
-		OCSPIssuerCert:       env("HORMOZ_OCSP_ISSUER_CERT", ""),
-		OCSPIssuerKey:        env("HORMOZ_OCSP_ISSUER_KEY", ""),
-		OCSPIssuerKeyPass:    env("HORMOZ_OCSP_ISSUER_KEY_PASS", ""),
-		OCSPNonceExpiry:      envDuration("HORMOZ_OCSP_NONCE_EXPIRY", 4*time.Hour),
-		DevResetToken:        envBool("HORMOZ_DEV_RESET_TOKEN", false),
-		MFARequired:          envBool("HORMOZ_MFA_REQUIRED", false),
-		MFAIssuer:            env("HORMOZ_MFA_ISSUER", "Hormoz SSL"),
-		BootstrapAdminUser:   env("HORMOZ_BOOTSTRAP_ADMIN_USER", "admin"),
-		BootstrapAdminEmail:  env("HORMOZ_BOOTSTRAP_ADMIN_EMAIL", "admin@hormoz-ssl.local"),
-		BootstrapAdminPass:   env("HORMOZ_BOOTSTRAP_ADMIN_PASSWORD", ""),
-		TrustedProxy:         envList("HORMOZ_TRUSTED_PROXIES", ""),
-		AllowedOrigins:       envList("HORMOZ_ALLOWED_ORIGINS", ""),
+		DefaultCertDuration: envDuration("HORMOZ_CERT_DURATION", 90*24*time.Hour),
+		RenewBefore:         envDuration("HORMOZ_RENEW_BEFORE", 30*24*time.Hour),
+		AllowWildcards:      envBool("HORMOZ_ALLOW_WILDCARDS", true),
+		AllowIPAddresses:    envBool("HORMOZ_ALLOW_IP_ADDRESSES", true),
+		RenewalInterval:     envDuration("HORMOZ_RENEWAL_INTERVAL", 15*time.Minute),
+		RenewalEnabled:      envBool("HORMOZ_RENEWAL_ENABLED", true),
+		CRLEnabled:          envBool("HORMOZ_CRL_ENABLED", true),
+		CRLRefresh:          envDuration("HORMOZ_CRL_REFRESH", 5*time.Minute),
+		OCSPEnabled:         envBool("HORMOZ_OCSP_ENABLED", true),
+		OCSPIssuerCert:      env("HORMOZ_OCSP_ISSUER_CERT", ""),
+		OCSPIssuerKey:       env("HORMOZ_OCSP_ISSUER_KEY", ""),
+		OCSPIssuerKeyPass:   env("HORMOZ_OCSP_ISSUER_KEY_PASS", ""),
+		OCSPNonceExpiry:     envDuration("HORMOZ_OCSP_NONCE_EXPIRY", 4*time.Hour),
+		DevResetToken:       envBool("HORMOZ_DEV_RESET_TOKEN", false),
+		MFARequired:         envBool("HORMOZ_MFA_REQUIRED", false),
+		MFAIssuer:           env("HORMOZ_MFA_ISSUER", "Hormoz SSL"),
+		BootstrapAdminUser:  env("HORMOZ_BOOTSTRAP_ADMIN_USER", "admin"),
+		BootstrapAdminEmail: env("HORMOZ_BOOTSTRAP_ADMIN_EMAIL", "admin@hormoz-ssl.local"),
+		BootstrapAdminPass:  env("HORMOZ_BOOTSTRAP_ADMIN_PASSWORD", ""),
+		TrustedProxy:        envList("HORMOZ_TRUSTED_PROXIES", ""),
+		AllowedOrigins:      envList("HORMOZ_ALLOWED_ORIGINS", ""),
 	}
 
 	if c.DatabaseURL == "" {
@@ -180,6 +188,14 @@ func Load() (*Config, error) {
 	// Validate JWT secret entropy
 	if !hasHighEntropy(c.JWTSecret) {
 		return nil, fmt.Errorf("HORMOZ_JWT_SECRET must have high entropy (use openssl rand -base64 48)")
+	}
+	if c.JWTSecretPrevious != "" {
+		if c.JWTSecretPrevious == c.JWTSecret {
+			return nil, fmt.Errorf("HORMOZ_JWT_SECRET_PREVIOUS must differ from HORMOZ_JWT_SECRET")
+		}
+		if len(c.JWTSecretPrevious) < 32 {
+			return nil, fmt.Errorf("HORMOZ_JWT_SECRET_PREVIOUS must be at least 32 characters")
+		}
 	}
 	if len(c.KeyringSecret) < 32 {
 		return nil, fmt.Errorf("HORMOZ_KEYRING_SECRET must be at least 32 characters")
@@ -278,7 +294,6 @@ func envList(k, def string) []string {
 	}
 	return out
 }
-
 
 // envJSON reads a value of the environment that holds a JSON object.
 func envJSON(name string, fallback map[string]any) map[string]any {

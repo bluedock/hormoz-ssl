@@ -13,19 +13,19 @@ import (
 
 // Result summarises one renewal run.
 type Result struct {
-	Checked  int      `json:"checked"`
-	Renewed  int      `json:"renewed"`
-	Failed   int      `json:"failed"`
-	Details  []string `json:"details"`
+	Checked   int       `json:"checked"`
+	Renewed   int       `json:"renewed"`
+	Failed    int       `json:"failed"`
+	Details   []string  `json:"details"`
 	StartedAt time.Time `json:"started_at"`
 }
 
 // Engine renews certificates that enter their renewal window.
 type Engine struct {
-	store  *store.Store
-	audit  *audit.Recorder
-	renew  func(ctx context.Context, cert store.Certificate, ownerID int) error
-	every  time.Duration
+	store *store.Store
+	audit *audit.Recorder
+	renew func(ctx context.Context, cert store.Certificate, ownerID int) error
+	every time.Duration
 	// perCertificate bounds the time that one certificate may take, so a
 	// domain that cannot be validated does not hold up the whole run.
 	perCertificate time.Duration
@@ -52,7 +52,7 @@ func New(st *store.Store, au *audit.Recorder, renew func(context.Context, store.
 	return &Engine{
 		store: st, audit: au, renew: renew, every: every,
 		perCertificate: 90 * time.Second,
-		run:             10 * time.Minute,
+		run:            10 * time.Minute,
 	}
 }
 

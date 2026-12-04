@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
 	"github.com/lib/pq"
+	_ "github.com/mattn/go-sqlite3"
 )
 
 //go:embed all:migrations
@@ -22,8 +22,8 @@ var migrationSQLiteFS embed.FS
 
 // Store wraps the database connection pool.
 type Store struct {
-	DB         *sql.DB
-	driver     string
+	DB          *sql.DB
+	driver      string
 	migrationFS embed.FS
 }
 
@@ -48,7 +48,7 @@ func Open(dsn string) (*Store, error) {
 			dsn = dsn + sep + "_journal_mode=WAL"
 		}
 	}
-	
+
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, err

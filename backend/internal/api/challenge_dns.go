@@ -46,13 +46,13 @@ func (s *Server) handleDNSChallengeRetry(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"token":         challenge.Token,
-		"type":          challenge.Type,
-		"status":        challenge.Status,
-		"value":         challenge.KeyAuthorization,
-		"record_name":   "_acme-challenge." + strings.TrimPrefix(name, "*."),
-		"record_type":   "TXT",
-		"message":       "write the value under the name, then call this endpoint again",
+		"token":       challenge.Token,
+		"type":        challenge.Type,
+		"status":      challenge.Status,
+		"value":       challenge.KeyAuthorization,
+		"record_name": "_acme-challenge." + strings.TrimPrefix(name, "*."),
+		"record_type": "TXT",
+		"message":     "write the value under the name, then call this endpoint again",
 	})
 }
 

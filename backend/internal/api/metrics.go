@@ -1,9 +1,12 @@
 package api
 
 import (
+	"crypto/subtle"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,6 +16,13 @@ import (
 // PostgreSQL at scrape time. That keeps the API image small and avoids a
 // second, diverging source of truth.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	// Prometheus scrapes the API over the internal network. The public
+	// proxy never forwards /metrics, and a configured token adds a second
+	// gate for deployments that expose the API beyond that network.
+	if !s.metricsAllowed(r) {
+		http.Error(w, "metrics access denied", http.StatusForbidden)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 
 	ctx := r.Context()
@@ -66,6 +76,23 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "# HELP hormoz_build_info Build information.\n")
 	fmt.Fprintf(w, "# TYPE hormoz_build_info gauge\n")
 	fmt.Fprintf(w, "hormoz_build_info{version=%q,built=%q} 1\n", buildVersion, buildTime)
+}
+
+// metricsAllowed checks the bearer token when one is configured; otherwise
+// only loopback and RFC1918/ULA peers may scrape. The check uses the direct
+// peer address, not X-Forwarded-For, so a public proxy cannot be tricked
+// into granting access with a spoofed header.
+func (s *Server) metricsAllowed(r *http.Request) bool {
+	if s.cfg.MetricsToken != "" {
+		header := r.Header.Get("Authorization")
+		if !strings.HasPrefix(header, "Bearer ") {
+			return false
+		}
+		presented := strings.TrimPrefix(header, "Bearer ")
+		return subtle.ConstantTimeCompare([]byte(presented), []byte(s.cfg.MetricsToken)) == 1
+	}
+	ip := net.ParseIP(clientIP(r))
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
 var (

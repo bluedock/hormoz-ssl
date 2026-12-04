@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"crypto/x509"
-	"log/slog"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -73,9 +73,9 @@ func newACMEProxy(upstream, publicURL string, trustFiles []string) *acmeProxy {
 	transport.TLSClientConfig = tlsConfig
 
 	return &acmeProxy{
-		upstream: strings.TrimRight(upstream, "/"),
+		upstream:  strings.TrimRight(upstream, "/"),
 		publicURL: strings.TrimRight(publicURL, "/"),
-		client:   &http.Client{Transport: transport, Timeout: 30 * time.Second},
+		client:    &http.Client{Transport: transport, Timeout: 30 * time.Second},
 	}
 }
 

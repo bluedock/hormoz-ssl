@@ -8,9 +8,11 @@
 #   - the online CA material (intermediate key, configuration, certificates)
 #   - the offline Root CA material
 #
-# Everything is encrypted with AES-256-GCM using a passphrase that is read from
-# the environment (BACKUP_PASSPHRASE) or generated once and stored in the
-# backup directory with mode 0600.
+# Everything is encrypted with an AEAD cipher (ChaCha20-Poly1305 through age,
+# with a scrypt-derived key). The passphrase is read from the environment
+# (BACKUP_PASSPHRASE) or generated once and stored in the backup directory
+# with mode 0600. A tampered archive fails to decrypt instead of producing
+# silently corrupted data.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,19 +62,17 @@ tar -C "$WORK" -czf "$ARCHIVE" .
 chmod 600 "$ARCHIVE"
 
 echo "==> encrypting"
-ENC="$ARCHIVE.enc"
-# The passphrase must be exported before the first attempt; otherwise the
-# GCM branch silently fails and the script always uses the fallback.
-export BACKUP_PASSPHRASE="$PASSPHRASE"
-if openssl enc -aes-256-gcm -pbkdf2 -iter 600000 -salt \
-  -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE 2>/dev/null; then
-  :
-else
-  # OpenSSL enc does not support AES-GCM in common builds. The fallback is
-  # AES-256-CBC: authenticated encryption requires a format such as age/GPG.
-  echo "warning: AES-GCM unavailable; using AES-256-CBC (not authenticated)" >&2
-  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-    -in "$ARCHIVE" -out "$ENC" -pass env:BACKUP_PASSPHRASE
+if ! command -v age >/dev/null 2>&1; then
+  echo "error: age is required for authenticated encryption (apt install age)" >&2
+  exit 1
+fi
+ENC="$ARCHIVE.age"
+# age -p derives the key with scrypt and encrypts with ChaCha20-Poly1305.
+# It authenticates the whole archive: a modified ciphertext is rejected.
+# There is deliberately no unauthenticated fallback.
+if ! printf '%s\n' "$PASSPHRASE" | age -p -o "$ENC" "$ARCHIVE"; then
+  echo "error: encryption failed; no backup was written" >&2
+  exit 1
 fi
 rm -f "$ARCHIVE"
 chmod 600 "$ENC"

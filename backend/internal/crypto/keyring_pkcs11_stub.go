@@ -11,11 +11,11 @@ import (
 
 // PKCS11Config describes how to reach the token.
 type PKCS11Config struct {
-	Module     string
-	Slot       int
-	Label      string
-	Pin        string
-	SlotID     string
+	Module string
+	Slot   int
+	Label  string
+	Pin    string
+	SlotID string
 }
 
 // PKCS11Keyring is the unavailable hardware backend in a CGO-free build.
@@ -43,7 +43,7 @@ func decodeEnvelope(sealed string) (map[string]string, error) {
 }
 
 func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC", nil }
-func (k *PKCS11Keyring) Close() error                 { return nil }
+func (k *PKCS11Keyring) Close() error               { return nil }
 func (k *PKCS11Keyring) Encrypt(plaintext []byte) ([]byte, []byte, error) {
 	return nil, nil, fmt.Errorf("the PKCS#11 keyring is unavailable in this build")
 }

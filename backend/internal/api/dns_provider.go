@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -55,13 +56,25 @@ func (s *Server) newDNSProvider(ctx context.Context, d *store.Domain) (dnsProvid
 		return nil, fmt.Errorf("the domain carries no token of its DNS provider")
 	}
 
+	if !strings.HasPrefix(settings.Token, "enc:") {
+		// A domain created before credentials were sealed holds a plaintext
+		// token. Use it for this challenge, then write it back sealed so the
+		// cleartext does not survive the next read.
+		slog.Warn("sealing a legacy plaintext DNS credential", "domain_id", d.ID)
+		sealed, err := sealKey(s.keyring, []byte(settings.Token))
+		if err != nil {
+			return nil, fmt.Errorf("could not seal the token of the DNS provider: %w", err)
+		}
+		settings.Token = sealed
+		if notes, err := json.Marshal(settings); err == nil {
+			if err := s.store.UpdateDomainNotes(ctx, d.ID, string(notes)); err != nil {
+				slog.Warn("could not store the sealed DNS credential", "domain_id", d.ID, "error", err)
+			}
+		}
+		return s.buildDNSProvider(settings.Provider, settings.Token, settings.Zone)
+	}
 	token, err := openKey(s.keyring, settings.Token)
 	if err != nil {
-		// The token may sit in the clear in a deployment that was set up
-		// before the keyring held it.
-		if !strings.HasPrefix(settings.Token, "enc:") {
-			return s.buildDNSProvider(settings.Provider, settings.Token, settings.Zone)
-		}
 		return nil, fmt.Errorf("could not open the token of the DNS provider: %w", err)
 	}
 	return s.buildDNSProvider(settings.Provider, string(token), settings.Zone)

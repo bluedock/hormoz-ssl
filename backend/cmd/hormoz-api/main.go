@@ -28,11 +28,11 @@ import (
 	"time"
 
 	"github.com/hormoz-ssl/backend/internal/api"
-	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
 	"github.com/hormoz-ssl/backend/internal/audit"
 	"github.com/hormoz-ssl/backend/internal/auth"
 	"github.com/hormoz-ssl/backend/internal/ca"
 	"github.com/hormoz-ssl/backend/internal/config"
+	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
 	"github.com/hormoz-ssl/backend/internal/notify"
 	"github.com/hormoz-ssl/backend/internal/renewal"
 	"github.com/hormoz-ssl/backend/internal/store"
@@ -103,14 +103,16 @@ func main() {
 	// has not configured a server of mail, the messages go to the log of
 	// the service, so nothing is lost.
 	mailer := notify.New(notify.Config{
-		Host:      cfg.SMTPHost,
-		Port:      cfg.SMTPPort,
-		Username:  cfg.SMTPUsername,
-		Password:  cfg.SMTPPassword,
-		From:      cfg.SMTPFrom,
-		StartTLS:  cfg.SMTPStartTLS,
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		From:     cfg.SMTPFrom,
+		StartTLS: cfg.SMTPStartTLS,
 	})
 	engine.SetNotifier(mailer, cfg.NotifyTo)
+	// The API reports lockouts and denied requests through the same channel.
+	srv.SetNotifier(mailer, cfg.NotifyTo)
 	if cfg.SMTPHost != "" && cfg.SMTPFrom != "" {
 		log.Printf("the warnings about the certificates go out by mail: server=%s", cfg.SMTPHost)
 	} else {
