@@ -5,6 +5,11 @@
 #
 # Without a target database the backup is restored into a scratch database so
 # the restore can be rehearsed without touching the live data.
+#
+# The passphrase is read from:
+#   - BACKUP_PASSPHRASE environment variable (highest priority)
+#   - BACKUP_PASSPHRASE_FILE environment variable (path to a file containing the passphrase)
+#   - A file named .backup-passphrase in the same directory as the backup
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,15 +28,36 @@ if ! [[ "$SCRATCH" =~ ^[A-Za-z0-9_]{1,63}$ ]]; then
   echo "invalid scratch database name" >&2
   exit 2
 fi
-WORK="$(mktemp -d)"
+
+WORK="$(mktemp -d -t hormoz-restore-XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
 PASSPHRASE="${BACKUP_PASSPHRASE:-}"
+PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-}"
+
 if [ -z "$PASSPHRASE" ]; then
-  PASSPHRASE_FILE="$(dirname "$ENC")/backup.pass"
-  [ -f "$PASSPHRASE_FILE" ] || { echo "no passphrase: set BACKUP_PASSPHRASE" >&2; exit 2; }
-  PASSPHRASE="$(cat "$PASSPHRASE_FILE")"
+  if [ -n "$PASSPHRASE_FILE" ] && [ -f "$PASSPHRASE_FILE" ]; then
+    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
+  elif [ -n "$PASSPHRASE_FILE" ]; then
+    echo "error: passphrase file not found: $PASSPHRASE_FILE" >&2
+    exit 2
+  else
+    # Default to .backup-passphrase in the backup directory
+    PASSPHRASE_FILE="$(dirname "$ENC")/.backup-passphrase"
+    if [ ! -f "$PASSPHRASE_FILE" ]; then
+      echo "error: no passphrase: set BACKUP_PASSPHRASE or BACKUP_PASSPHRASE_FILE, or ensure .backup-passphrase exists beside the backup" >&2
+      exit 2
+    fi
+    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
+  fi
 fi
+
+if [ -z "$PASSPHRASE" ]; then
+  echo "error: failed to obtain backup passphrase" >&2
+  exit 2
+fi
+
+# Verify the SHA-256 checksum if present (informational, not a security control)
 if [ -f "$ENC.sha256" ]; then
   echo "==> checking the recorded sha256"
   (cd "$(dirname "$ENC")" && sha256sum -c "$(basename "$ENC").sha256") || exit 1
@@ -45,6 +71,7 @@ case "$ENC" in
       exit 2
     fi
     # A wrong passphrase or a modified ciphertext makes age exit non-zero.
+    # age provides authenticated encryption (ChaCha20-Poly1305 AEAD).
     if ! printf '%s\n' "$PASSPHRASE" | age -d -o "$WORK/archive.tar.gz" "$ENC"; then
       echo "error: decryption failed; the backup may be corrupt or the passphrase wrong" >&2
       exit 1
@@ -67,7 +94,16 @@ case "$ENC" in
 esac
 
 echo "==> unpacking"
-tar -C "$WORK" --no-absolute-names -xzf "$WORK/archive.tar.gz"
+# Use --no-absolute-names and --no-same-owner for safety
+# Extract to a subdirectory to avoid any path traversal
+mkdir -p "$WORK/extracted"
+tar -C "$WORK/extracted" --no-absolute-names --no-same-owner -xzf "$WORK/archive.tar.gz"
+
+# Verify the extracted structure
+if [ ! -f "$WORK/extracted/database.dump" ]; then
+  echo "error: database dump not found in backup" >&2
+  exit 1
+fi
 
 echo "==> creating the scratch database $SCRATCH"
 docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d postgres \
@@ -76,7 +112,7 @@ docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d postgres \
   -c "CREATE DATABASE \"$SCRATCH\";" >/dev/null
 
 echo "==> restoring the database dump into $SCRATCH"
-cat "$WORK/database.dump" | docker compose exec -T postgres \
+cat "$WORK/extracted/database.dump" | docker compose exec -T postgres \
   pg_restore -U "${POSTGRES_USER:-hormoz}" -d "$SCRATCH" --no-owner --no-privileges --exit-on-error
 
 echo "==> verifying the restored data"

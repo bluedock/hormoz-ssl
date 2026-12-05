@@ -58,6 +58,13 @@ if [ -z "$PEM" ] || ! printf '%s\n' "$PEM" | openssl x509 -noout -subject >/dev/
   exit 1
 fi
 
+echo "==> checking that restored certificates have valid expiry dates"
+EXPIRED="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "$SCRATCH" \
+  -t -A -c "SELECT count(*) FROM certificates WHERE not_after < now();" 2>/dev/null || echo 0)"
+if [ "$EXPIRED" -gt 0 ]; then
+  echo "warning: $EXPIRED restored certificate(s) are already expired" >&2
+fi
+
 echo ""
 echo "disaster-recovery rehearsal passed"
 echo "  database:     $SCRATCH"

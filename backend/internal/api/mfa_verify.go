@@ -104,8 +104,12 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not issue the token")
 		return
 	}
-	// Create session record
-	_ = s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp)
+	// Create session record - MFA login must not succeed if session cannot be persisted
+	if err := s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_create_failed", "mfa": true})
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
+		return
+	}
 	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success",
 		map[string]any{"mfa": true})
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)

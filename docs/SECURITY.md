@@ -219,10 +219,12 @@ The certificate authority is not published on the host.
   excluded by `.gitignore`.
 - `.env.example` contains placeholders only.
 - The backup is an `age` archive: scrypt key derivation and ChaCha20-Poly1305
-  authenticated encryption. There is no unauthenticated fallback; a modified
-  archive fails to decrypt. The passphrase lives in `backups/backup.pass`,
-  mode `0600`. Restoring a legacy `.enc` requires `ALLOW_LEGACY_BACKUP=1`
-  after its checksum has been verified.
+  authenticated encryption (AEAD). There is no unauthenticated fallback; a
+  modified archive fails to decrypt. The passphrase is read from
+  `BACKUP_PASSPHRASE`, `BACKUP_PASSPHRASE_FILE`, or a file named
+  `.backup-passphrase` in the backup directory (mode `0600`). The passphrase
+  is never saved as `backup.pass`. Restoring a legacy `.enc` requires
+  `ALLOW_LEGACY_BACKUP=1` after its checksum has been verified.
 - Secrets are never written to the logs. The API logs the request path, the
   status and the duration — never a body, a token or a key.
 

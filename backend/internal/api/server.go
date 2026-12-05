@@ -130,16 +130,17 @@ func (s *Server) Handler() http.Handler {
 	// Custom handler that routes API requests to the mux and frontend requests to the static file server
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// API routes and health checks go to the mux
-		if strings.HasPrefix(r.URL.Path, "/api/") ||
-			strings.HasPrefix(r.URL.Path, "/acme/") ||
-			strings.HasPrefix(r.URL.Path, "/metrics") ||
-			strings.HasPrefix(r.URL.Path, "/openapi.yaml") ||
-			strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") ||
-			strings.HasPrefix(r.URL.Path, "/api/v1/ca/") ||
-			r.URL.Path == "/docs" ||
-			r.URL.Path == "/api/health" ||
-			r.URL.Path == "/api/health/live" ||
-			r.URL.Path == "/api/health/ready" {
+		path := r.URL.Path
+		if strings.HasPrefix(path, "/api/") ||
+			strings.HasPrefix(path, "/acme/") ||
+			strings.HasPrefix(path, "/.well-known/acme-challenge/") ||
+			strings.HasPrefix(path, "/api/v1/ca/") ||
+			path == "/docs" ||
+			path == "/api/health" ||
+			path == "/api/health/live" ||
+			path == "/api/health/ready" ||
+			path == "/metrics" ||
+			path == "/openapi.yaml" {
 			s.mux.ServeHTTP(w, r)
 			return
 		}
@@ -152,7 +153,7 @@ func (s *Server) Handler() http.Handler {
 
 		// Everything else serves the dashboard (SPA)
 		// Try to serve the requested file, fall back to index.html
-		path := r.URL.Path
+		path = r.URL.Path
 		if path == "/" || path == "" {
 			path = "/index.html"
 		}

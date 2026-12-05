@@ -33,6 +33,9 @@ All notable changes to Hormoz SSL will be documented in this file.
 - **Session revocation:** logout now revokes the server-side session and clears
   the cookie; revocation checks the JWT `sid` claim (the previous check was
   dead code).
+- **Login flow:** session creation failure or existing-session revocation
+  failure now aborts the login; a token is never issued when the session
+  cannot be persisted (`handlers_auth.go`).
 - **Password reset:** confirm flow uses an atomic single-use claim and rejects
   inactive users; reset tokens are no longer returned by the API unless
   `HORMOZ_DEV_RESET_TOKEN=true` (development only).
@@ -75,8 +78,12 @@ All notable changes to Hormoz SSL will be documented in this file.
 - **Domain validation:** underscores and other illegal label characters are
   rejected; wildcard and IP literals follow the certificate policy.
 - **Backups:** archives use `age` AEAD encryption with no unauthenticated
-  fallback; `scripts/verify-backup.sh` rehearses a restore and parses a
-  restored certificate. Legacy `.enc` restores need an explicit opt-in.
+  fallback; passphrase source is now configurable via `BACKUP_PASSPHRASE_FILE`
+  for secure external storage; `scripts/verify-backup.sh` rehearses a restore
+  and parses a restored certificate. Legacy `.enc` restores need an explicit
+  opt-in.
+- **Route matching:** exact matching for `/metrics` and `/openapi.yaml` to
+  prevent prefix-based exposure of internal endpoints.
 
 - **CA connection:** the trust files of the authority are mandatory when
   they are configured: a missing or broken file stops the service instead of

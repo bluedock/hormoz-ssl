@@ -23,7 +23,7 @@ The output:
 ==> collecting the database dump
 ==> collecting the CA material
 ==> collecting the deployment configuration
-==> using the passphrase from /root/hormoz-ssl/backups/backup.pass
+==> using passphrase from /root/hormoz-ssl/backups/.backup-passphrase
 ==> encrypting
 
 backup written: /root/hormoz-ssl/backups/hormoz-ssl-20261129T122847Z.tar.gz.age
@@ -32,10 +32,22 @@ size:           3.7M
 ```
 
 The archive is encrypted with `age -p`: scrypt key derivation and ChaCha20-Poly1305
-authenticated encryption. The `age` tool must be installed on the host. The
-passphrase is read from `BACKUP_PASSPHRASE` when it is set, otherwise from
-`backups/backup.pass` (created once, mode `0600`). There is no silent fallback
-to unauthenticated encryption.
+authenticated encryption (AEAD). The `age` tool must be installed on the host.
+
+### Passphrase handling
+
+The passphrase is read from the following sources in order of priority:
+
+1. `BACKUP_PASSPHRASE` environment variable
+2. `BACKUP_PASSPHRASE_FILE` environment variable (path to a file containing the passphrase)
+3. A file named `.backup-passphrase` in the backup directory (created once, mode `0600`)
+
+The passphrase is **never** saved as `backup.pass` (which was a security issue in
+earlier versions). Use `BACKUP_PASSPHRASE_FILE` to store the passphrase in a
+secure location outside the backup directory (e.g., a secret manager, a
+different volume, or an HSM-backed file system).
+
+There is no silent fallback to unauthenticated encryption.
 
 ## Verify the archive
 
@@ -43,6 +55,10 @@ to unauthenticated encryption.
 cd /root/hormoz-ssl/backups
 sha256sum -c hormoz-ssl-*.age.sha256
 ```
+
+The SHA-256 checksum is recorded for reference. The actual authentication is
+provided by `age`'s AEAD encryption (ChaCha20-Poly1305); a modified archive
+fails to decrypt.
 
 ## Restore
 
@@ -76,6 +92,14 @@ docker compose exec postgres psql -U hormoz -d postgres \
   -c 'DROP DATABASE "hormoz_ssl_restore_test";'
 ```
 
+### Passphrase for restore
+
+The restore script reads the passphrase from:
+
+1. `BACKUP_PASSPHRASE` environment variable
+2. `BACKUP_PASSPHRASE_FILE` environment variable (path to a file containing the passphrase)
+3. A file named `.backup-passphrase` in the same directory as the backup
+
 ## Restoring the live deployment
 
 ```bash
@@ -84,10 +108,10 @@ docker compose down
 
 # decrypt the archive into a directory
 mkdir -p /tmp/hz-restore
-printf '%s\n' "$(cat backups/backup.pass)" | \
+printf '%s\n' "$(cat backups/.backup-passphrase)" | \
   age -d -o /tmp/hz-restore/archive.tar.gz backups/hormoz-ssl-<stamp>.tar.gz.age
 
-tar -C /tmp/hz-restore -xzf /tmp/hz-restore/archive.tar.gz
+tar -C /tmp/hz-restore --no-absolute-names --no-same-owner -xzf /tmp/hz-restore/archive.tar.gz
 
 # restore the CA material
 cp -a /tmp/hz-restore/ca/step-ca/. ca/step-ca/

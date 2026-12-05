@@ -106,13 +106,22 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not issue token")
 		return
 	}
-	// Create session record
+
 	// Revoke all existing sessions for this user (session fixation protection:
 	// the newly authenticated session is the only valid one).
 	if err := s.store.RevokeAllUserSessions(r.Context(), user.ID); err != nil {
-		slog.Warn("failed to revoke existing sessions on login", "user_id", user.ID, "error", err)
+		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_failed"})
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke existing sessions")
+		return
 	}
-	_ = s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp)
+
+	// Create session record - login must not succeed if session cannot be persisted
+	if err := s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_create_failed"})
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
+		return
+	}
+
 	s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "success", nil)
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
 	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, user.ID, user.Username, user.Email, user.Role, perms, browserClient(r)))
