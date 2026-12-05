@@ -68,8 +68,10 @@ services:
 
   api:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      # The context is the root of the repository: the image builds the
+      # dashboard and embeds it in the binary of the API.
+      context: .
+      dockerfile: backend/Dockerfile
     restart: always
     cap_drop: [ALL]
     security_opt:

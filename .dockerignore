@@ -1,0 +1,13 @@
+# The context of the build of the API is the root of the repository, so the
+# files that are not needed by the image are left out here.
+.git
+.github
+.cache
+.env
+*.log
+backups
+node_modules
+**/node_modules
+**/dist
+backend/cmd/hormoz-api/dist
+tests

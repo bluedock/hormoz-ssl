@@ -1,10 +1,9 @@
 # The Caddy that the proxy runs.
 #
 # The official image is built with Go 1.23, which does not know the hybrid
-# post-quantum group X25519MLKEM768. The group arrived in Go 1.24, so the
-# proxy is built here with that version, and the client and the server
-# agree on a key exchange that stays safe against a future quantum
-# adversary.
+# post-quantum group X25519MLKEM768. The group arrived in Go 1.24, and the
+# proxy is built here with Go 1.26, so the client and the server agree on a
+# key exchange that stays safe against a future quantum adversary.
 #
 # The source comes as an archive, because the build needs no git.
 FROM golang:1.26-alpine AS build
