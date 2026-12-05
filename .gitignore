@@ -24,7 +24,10 @@ ca/ssh-sign/provisioner_key.pem
 deployment/caddy/certs/*.key
 .cache/
 node_modules/
-dist/
+# The result of the build of the dashboard. The rules are anchored, so the
+# directory that the binary embeds keeps its placeholder (see below).
+/dist/
+/frontend/dist/
 bin/
 __pycache__/
 *.pyc
@@ -37,4 +40,9 @@ tsconfig.tsbuildinfo
 hormoz-ssl
 hz-admin
 hz-unseal
-backend/cmd/hormoz-api/dist/
+
+# The directory of the embedded dashboard holds the result of the build of
+# the dashboard. The placeholder stays in the repository, so a fresh clone
+# can be compiled and tested; the build replaces it with the real dashboard.
+backend/cmd/hormoz-api/dist/*
+!backend/cmd/hormoz-api/dist/.gitkeep

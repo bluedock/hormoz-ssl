@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -38,8 +39,24 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
-//go:embed dist/*
+// The dashboard is embedded in the binary. The directory holds a
+// placeholder until the build of the dashboard puts the real files there,
+// so a fresh clone can be compiled and tested.
+//
+//go:embed all:dist
 var frontendFS embed.FS
+
+// dashboardPresent reports whether the embedded directory really holds the
+// dashboard. A binary without it still serves the API, but the pages of
+// the dashboard answer with a clear error instead of an empty page.
+func dashboardPresent() bool {
+	f, err := frontendFS.Open("dist/index.html")
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
@@ -93,7 +110,19 @@ func main() {
 	defer func() { _ = closer() }()
 	log.Printf("keyring ready: backend=%s", hormozcrypto.BackendFromEnv())
 
-	srv := api.New(cfg, st, au, caClient, sealer, frontendFS)
+	// The dashboard is served from the embedded files, rooted at the
+	// directory that holds index.html. A binary built without the dashboard
+	// still serves the API, but the pages of the dashboard answer with a
+	// clear error; the operator is told about it in the log.
+	if !dashboardPresent() {
+		log.Printf("WARNING: the dashboard is not embedded in this binary; the pages of the dashboard answer with an error. Build it with build.sh or with the image of the stack")
+	}
+	dashboard, err := fs.Sub(frontendFS, "dist")
+	if err != nil {
+		log.Fatalf("the embedded dashboard cannot be read: %v", err)
+	}
+
+	srv := api.New(cfg, st, au, caClient, sealer, dashboard)
 
 	// The revocation services sign with the online Intermediate CA.
 	if cfg.CRLEnabled || cfg.OCSPEnabled {

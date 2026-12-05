@@ -6,10 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"database/sql"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -56,7 +57,7 @@ type Server struct {
 	// ssh. The agent holds the private key of the provisioner, so the
 	// key never reaches the platform and never reaches the authority.
 	sshAgent   *sshagent.Client
-	frontendFS embed.FS
+	frontendFS fs.FS
 
 	// notifier reports security events. It is injected by main together with
 	// the mailer used by the renewal engine.
@@ -84,7 +85,10 @@ func (s *Server) SetNotifier(sender notifySender, to []string) {
 }
 
 // New wires the server.
-func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.Client, kr hormozcrypto.Sealer, frontendFS embed.FS) *Server {
+//
+// The frontend is the dashboard, rooted at the directory that holds
+// index.html, so the paths of the requests match the files.
+func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.Client, kr hormozcrypto.Sealer, frontendFS fs.FS) *Server {
 	s := &Server{
 		keyring:    kr,
 		cfg:        cfg,
@@ -146,7 +150,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 
-		// Everything else serves the frontend (SPA)
+		// Everything else serves the dashboard (SPA)
 		// Try to serve the requested file, fall back to index.html
 		path := r.URL.Path
 		if path == "/" || path == "" {
@@ -154,16 +158,50 @@ func (s *Server) Handler() http.Handler {
 		}
 
 		// Check if file exists in embedded FS
-		if _, err := s.frontendFS.Open(strings.TrimPrefix(path, "/")); err == nil {
+		if f, err := s.frontendFS.Open(strings.TrimPrefix(path, "/")); err == nil {
+			_ = f.Close()
+			if path == "/index.html" {
+				// The file server answers a request for index.html with a
+				// redirect to the directory. The page of the entry is
+				// served directly, so a deep link of the dashboard keeps
+				// its address.
+				s.serveIndex(w, r)
+				return
+			}
 			frontendHandler.ServeHTTP(w, r)
-		} else {
-			// SPA fallback - serve index.html for client-side routing
-			r.URL.Path = "/index.html"
-			frontendHandler.ServeHTTP(w, r)
+			return
 		}
+		// The router of the dashboard: a path that is not a file answers
+		// with the page of the entry, so a deep link works.
+		s.serveIndex(w, r)
 	})
 
 	return s.recoverer(s.requestIDMiddleware(s.requestLogger(s.securityHeaders(s.cors(s.limiter.Middleware(handler))))))
+}
+
+// serveIndex answers with the page of the entry of the dashboard.
+//
+// The file server of Go answers a request for index.html with a redirect
+// to the directory, which would move a deep link of the dashboard to the
+// root and would lose the address of the page. The page is therefore sent
+// as it is.
+func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
+	f, err := s.frontendFS.Open("index.html")
+	if err != nil {
+		// The binary was built without the dashboard. The answer says so
+		// plainly, instead of pretending that the page does not exist.
+		http.Error(w, "the dashboard is not embedded in this build of the API", http.StatusServiceUnavailable)
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		http.Error(w, "the dashboard is not available", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) routes() {

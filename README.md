@@ -203,11 +203,17 @@ Manual build:
 
 ```bash
 cd frontend && npm ci && npm run build && cd ..
-rm -rf backend/cmd/hormoz-api/dist
-cp -R frontend/dist backend/cmd/hormoz-api/dist
+mkdir -p backend/cmd/hormoz-api/dist
+find backend/cmd/hormoz-api/dist -mindepth 1 -not -name '.gitkeep' -delete
+cp -R frontend/dist/. backend/cmd/hormoz-api/dist/
 cd backend
 CGO_ENABLED=0 go build -o ../hormoz-ssl ./cmd/hormoz-api
 ```
+
+The directory `backend/cmd/hormoz-api/dist` holds a placeholder in the
+repository, so a fresh clone compiles and tests without the dashboard. The
+build replaces the placeholder with the real dashboard, which the binary
+embeds.
 
 ### Option C — Docker Compose (full stack)
 

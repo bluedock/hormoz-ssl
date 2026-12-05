@@ -42,8 +42,10 @@ fi
 # frontend there so the release never ships a stale or missing dashboard.
 if [ -d "$FRONTEND_DIR/dist" ]; then
     echo -e "${GREEN}Embedding frontend...${NC}"
-    rm -rf "$BACKEND_DIR/cmd/hormoz-api/dist"
     mkdir -p "$BACKEND_DIR/cmd/hormoz-api/dist"
+    # The placeholder of the repository stays, so the directory of the
+    # embed is never empty and a fresh clone can be compiled.
+    find "$BACKEND_DIR/cmd/hormoz-api/dist" -mindepth 1 -not -name '.gitkeep' -delete
     cp -R "$FRONTEND_DIR/dist/." "$BACKEND_DIR/cmd/hormoz-api/dist/"
 else
     echo -e "${RED}frontend/dist is missing; refusing to build a binary without the dashboard.${NC}"
