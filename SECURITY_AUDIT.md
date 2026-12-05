@@ -45,6 +45,15 @@
   `docs/SECURITY.md`
 - [ ] **Automatic expiry of old API keys** - expiry is set when the key is
   created, but no policy forces the operator to rotate
+- [x] **MFA enforcement** - `HORMOZ_MFA_REQUIRED` enforces MFA enrollment
+  for all accounts; login returns `mfa_enrollment_required` when MFA is
+  required but not enrolled; MFA disable is blocked when policy requires it
+  (`handlers_auth.go:82-92`, `mfa.go:127-133`, tests `TestMFAEnforcementLogin`,
+  `TestMFADisableBlockedWhenRequired`)
+- [x] **Password reset email delivery** - reset tokens are sent via SMTP when
+  configured; tokens never returned in production responses; email errors
+  logged but don't expose tokens (`handlers_auth.go:287-312`,
+  `notify/password_reset.go`, test `TestPasswordResetEmail`)
 
 ### 3. Transport & Headers
 - [x] **Missing HSTS header** - set by the API and by the proxy

@@ -80,6 +80,47 @@ jobs:
           fi
         working-directory: frontend
 
+      - name: Validate OpenAPI spec
+        run: |
+          # Extract the OpenAPI spec from the source and validate it
+          python3 -c "
+import yaml, sys, re
+with open('internal/api/openapi.go', 'r') as f:
+    content = f.read()
+# Extract the YAML between backticks
+match = re.search(r'openAPIYAML\s*=\s*\`([^\`]+)\`', content, re.DOTALL)
+if not match:
+    print('ERROR: Could not find OpenAPI spec in openapi.go')
+    sys.exit(1)
+spec = match.group(1)
+try:
+    data = yaml.safe_load(spec)
+    print('OpenAPI spec is valid YAML')
+    print(f'Title: {data.get(\"info\", {}).get(\"title\")}')
+    print(f'Version: {data.get(\"info\", {}).get(\"version\")}')
+    paths = data.get('paths', {})
+    print(f'Paths: {len(paths)}')
+    # Verify required sections exist
+    if 'info' not in data:
+        print('ERROR: Missing info section')
+        sys.exit(1)
+    if 'paths' not in data:
+        print('ERROR: Missing paths section')
+        sys.exit(1)
+    if 'components' not in data:
+        print('ERROR: Missing components section')
+        sys.exit(1)
+    # Verify security schemes
+    if 'securitySchemes' not in data['components']:
+        print('ERROR: Missing securitySchemes in components')
+        sys.exit(1)
+    print('All required OpenAPI sections present')
+except yaml.YAMLError as e:
+    print(f'ERROR: Invalid OpenAPI YAML: {e}')
+    sys.exit(1)
+"
+        working-directory: backend
+
   compose:
     name: Compose configuration
     runs-on: ubuntu-latest

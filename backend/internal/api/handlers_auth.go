@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -76,6 +77,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			"mfa_required": true,
 			"challenge":    challenge,
 			"message":      "a one-time code is required to finish the sign in",
+		})
+		return
+	}
+
+	// MFA enforcement: if global policy requires MFA and user hasn't enrolled,
+	// require enrollment before granting a session.
+	if s.cfg.MFARequired && !user.MFAEnabled {
+		s.auditEvent(r, nil, "auth.login", "user", "", "pending_mfa_enrollment", map[string]any{"mfa_enrollment_required": true})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mfa_enrollment_required": true,
+			"message":                 "MFA enrollment is required before signing in",
 		})
 		return
 	}
@@ -285,6 +297,20 @@ func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Reque
 	}
 
 	s.auditEvent(r, nil, "auth.password_reset_request", "user", fmt.Sprint(user.ID), "success", nil)
+
+	// Deliver the token via email if SMTP is configured.
+	// If email delivery fails, we log the error but do not expose the token.
+	if s.notifier != nil && user.Email != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := s.notifier.PasswordResetEmail(ctx, user.Email, token, expiresAt.UTC().Format(time.RFC3339)); err != nil {
+				slog.Error("failed to send password reset email", "user_id", user.ID, "error", err)
+			}
+		}()
+	} else if user.Email == "" {
+		slog.Warn("password reset requested but user has no email", "user_id", user.ID)
+	}
 
 	// The token is deliberately absent from the response. Without an
 	// out-of-band channel the flow fails closed rather than leaking a

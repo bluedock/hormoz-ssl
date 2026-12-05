@@ -71,6 +71,7 @@ type Server struct {
 // here makes the SMTP transport replaceable in tests.
 type notifySender interface {
 	Send(ctx context.Context, msg notify.Message) error
+	PasswordResetEmail(ctx context.Context, to, token string, expiresAt string) error
 }
 
 // SetRenewalEngine injects the renewal engine used by the manual renewal trigger.

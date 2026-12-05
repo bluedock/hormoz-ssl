@@ -125,6 +125,11 @@ func (s *Server) handleMFADisable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
 		return
 	}
+	// Prevent disabling MFA when global policy requires it.
+	if s.cfg.MFARequired {
+		writeError(w, http.StatusForbidden, "mfa_required", "MFA cannot be disabled when global policy requires it")
+		return
+	}
 	ok, _ := authVerify(req.Password, hash)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")

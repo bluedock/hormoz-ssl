@@ -109,9 +109,12 @@ apps expect.
   small clock drift.
 - Turning the factor off needs both the password and a valid code.
 
-The second factor is per account and is not enforced by the policy setting
-`HORMOZ_MFA_REQUIRED`, which is reserved for a future deployment that
-requires it for every account.
+The second factor is per account and can be enforced globally by the policy
+setting `HORMOZ_MFA_REQUIRED`. When enabled:
+- Users without MFA must enroll before receiving a session token.
+- Login returns `mfa_enrollment_required` when MFA is required but not enrolled.
+- MFA disable is blocked when the global policy requires it.
+- MFA enrollment requires password + valid code verification when re-enrolling.
 
 ## Revocation
 
@@ -227,6 +230,9 @@ The certificate authority is not published on the host.
   `ALLOW_LEGACY_BACKUP=1` after its checksum has been verified.
 - Secrets are never written to the logs. The API logs the request path, the
   status and the duration — never a body, a token or a key.
+- Password reset tokens are sent via email when SMTP is configured; the token
+  is never returned in the API response (except with `HORMOZ_DEV_RESET_TOKEN`).
+  Email delivery errors are logged but do not expose the token to the caller.
 
 ## Known gaps
 

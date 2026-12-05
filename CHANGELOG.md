@@ -38,11 +38,17 @@ All notable changes to Hormoz SSL will be documented in this file.
   cannot be persisted (`handlers_auth.go`).
 - **Password reset:** confirm flow uses an atomic single-use claim and rejects
   inactive users; reset tokens are no longer returned by the API unless
-  `HORMOZ_DEV_RESET_TOKEN=true` (development only).
+  `HORMOZ_DEV_RESET_TOKEN=true` (development only); reset tokens are sent via
+  email when SMTP is configured; tokens never returned in production responses;
+  email errors logged but do not expose tokens (`handlers_auth.go`,
+  `notify/password_reset.go`).
 - **MFA:** challenges are claimed atomically and released on a wrong code;
   enrolment requires re-authentication when MFA is already enabled; status and
   MFA state are re-checked on verification; all sessions are revoked after a
-  change.
+  change; **MFA enforcement**: `HORMOZ_MFA_REQUIRED` enforces MFA enrollment
+  for all accounts; login returns `mfa_enrollment_required` when MFA is
+  required but not enrolled; MFA disable is blocked when policy requires it
+  (`handlers_auth.go`, `mfa.go`).
 - **TOTP:** fixed the verification window (`-Skew..+Skew`) and added tests.
 - **EAB:** single-use bindings are claimed atomically (no TOCTOU); the proxy
   only checks `new-account`.
@@ -117,6 +123,9 @@ All notable changes to Hormoz SSL will be documented in this file.
   non-zero on failures.
 - `scripts/*.sh`: use `--cacert` instead of `-k`, send bodies on stdin, and
   `hz-unseal -` reads from stdin so secrets never appear in argv.
+- CI: OpenAPI spec validation added to pipeline; validates YAML syntax,
+  required sections (info, paths, components, securitySchemes), and path count
+  (`.github/workflows/ci.yml`).
 
 ### Build and packaging
 - `CGO_ENABLED=0` builds work (build tags + PKCS#11 stub).
