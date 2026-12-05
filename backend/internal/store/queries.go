@@ -355,18 +355,34 @@ func (s *Store) ConsumePasswordResetToken(ctx context.Context, tokenHash string)
 	return err
 }
 
-// ResetUserPassword updates a user's password hash and revokes all sessions.
+// ResetUserPassword updates a user's password hash and revokes all sessions
+// within a single transaction to ensure atomicity.
 func (s *Store) ResetUserPassword(ctx context.Context, userID int, newHash string) error {
-	_, err := s.DB.ExecContext(ctx, `
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	_, err = tx.ExecContext(ctx, `
 		UPDATE users SET password_hash = $1, updated_at = now()
 		WHERE id = $2`, newHash, userID)
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `
+
+	_, err = tx.ExecContext(ctx, `
 		UPDATE sessions SET revoked_at = now()
 		WHERE user_id = $1 AND revoked_at IS NULL`, userID)
-	return err
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // CleanupExpiredPasswordResetTokens deletes expired and used tokens.

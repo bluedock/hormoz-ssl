@@ -203,6 +203,7 @@ func (s *Server) handleMFAEnrollWithToken(w http.ResponseWriter, r *http.Request
 }
 
 // handleMFAConfirmWithToken confirms MFA enrollment using an enrollment token.
+// The enrollment token is only consumed AFTER successful TOTP verification.
 func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		EnrollmentToken string `json:"enrollment_token"`
@@ -218,7 +219,9 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	}
 
 	tokenHash := auth.HashAPIKey(req.EnrollmentToken)
-	userID, err := s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+
+	// First validate the token without consuming it
+	userID, err := s.store.ValidateMFAEnrollmentToken(r.Context(), tokenHash)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
 		return
@@ -237,6 +240,13 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	if err := mfa.Verify(mfa.Secret(plain), req.Code, time.Now()); err != nil {
 		s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "failure", nil)
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+		return
+	}
+
+	// Only consume the enrollment token AFTER successful TOTP verification
+	userID, err = s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
 		return
 	}
 	if err := s.store.EnableTOTP(r.Context(), userID, sealed); err != nil {

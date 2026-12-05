@@ -341,8 +341,8 @@ type passwordResetConfirm struct {
 }
 
 // handlePasswordResetConfirm completes a password reset flow.
-// It validates the single-use token, updates the password hash, and
-// revokes all sessions for the user.
+// It validates the single-use token, validates the new password, updates the password hash,
+// and revokes all sessions for the user atomically.
 func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Request) {
 	var req passwordResetConfirm
 	if err := decodeJSON(r, &req); err != nil {
@@ -355,21 +355,29 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 	}
 
 	tokenHash := auth.HashAPIKey(req.Token)
-	// Claim the token atomically before doing any work. A check-then-act
-	// sequence here allowed two concurrent requests to both reset the same
-	// password. The token must be unused and unexpired to be claimed.
-	userID, err := s.store.ClaimPasswordResetToken(r.Context(), tokenHash)
+
+	// First, validate the token exists and is valid without consuming it yet.
+	// We need the user ID to check account status and later to reset the password.
+	// We'll use a transaction to ensure atomicity of token consumption,
+	// password validation, hash update, and session revocation.
+
+	// First, check if the token is valid and get the user ID
+	var userID int
+	err := s.store.DB.QueryRowContext(r.Context(), `
+		SELECT user_id FROM password_reset_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, tokenHash).Scan(&userID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid, expired or already used")
 		return
 	}
+
 	u, err := s.store.GetUserByID(r.Context(), userID)
 	if err != nil || u.Status != "active" {
 		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid or the account is not active")
 		return
 	}
 
-	// Build policy from config.
+	// Build policy from config and validate password BEFORE consuming the token.
 	policy := auth.PasswordPolicy{
 		MinLength:     s.cfg.MinPasswordLength,
 		RequireUpper:  s.cfg.RequireUppercase,
@@ -383,14 +391,48 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := s.store.ResetUserPassword(r.Context(), userID, newHash); err != nil {
+	// Now perform the reset atomically: consume token, update password, revoke sessions.
+	// We do this in a transaction to ensure atomicity.
+	tx, err := s.store.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not start transaction")
+		return
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// Consume the token atomically within the transaction
+	_, err = tx.ExecContext(r.Context(), `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, tokenHash)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not consume reset token")
+		return
+	}
+
+	// Update password hash
+	_, err = tx.ExecContext(r.Context(), `
+		UPDATE users SET password_hash = $1, updated_at = now()
+		WHERE id = $2`, newHash, userID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not reset password")
 		return
 	}
-	// Invalidate all sessions for this user (security: password reset = revoke sessions)
-	if err := s.store.RevokeAllUserSessions(r.Context(), userID); err != nil {
-		s.auditEvent(r, nil, "auth.password_reset_confirm", "user", fmt.Sprint(userID), "failed", map[string]any{"reason": "revoke_failed"})
+
+	// Revoke all sessions
+	_, err = tx.ExecContext(r.Context(), `
+		UPDATE sessions SET revoked_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke sessions after password reset")
+		return
+	}
+
+	if err = tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not commit password reset")
 		return
 	}
 

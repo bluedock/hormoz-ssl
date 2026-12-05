@@ -83,8 +83,8 @@ type Message struct {
 
 // Send sends a message.
 //
-// When the operator has not configured a server, the message goes to the
-// log of the service, so nothing is lost. The message body is never logged
+// When the operator has not configured a server, an error is returned
+// to indicate delivery failure. The message body is never logged
 // to avoid leaking sensitive information such as password reset tokens.
 func (s *Sender) Send(ctx context.Context, msg Message) error {
 	if len(msg.To) == 0 {
@@ -92,9 +92,7 @@ func (s *Sender) Send(ctx context.Context, msg Message) error {
 	}
 
 	if !s.cfg.Configured() {
-		slog.Info("the message of the platform, no server of mail is configured",
-			"to", strings.Join(msg.To, ","), "subject", msg.Subject)
-		return nil
+		return fmt.Errorf("no mail server configured")
 	}
 
 	body := s.build(msg)
@@ -103,12 +101,105 @@ func (s *Sender) Send(ctx context.Context, msg Message) error {
 		auth = smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.Host)
 	}
 
-	err := s.send(s.cfg.Address(), auth, s.cfg.From, msg.To, body)
+	// Use context for cancellation
+	var err error
+	done := make(chan error, 1)
+	go func() {
+		done <- s.sendWithTLS(auth, s.cfg.From, msg.To, body)
+	}()
+
+	if ctx != nil {
+		select {
+		case err = <-done:
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+	} else {
+		err = <-done
+	}
+
 	if err != nil {
 		slog.Error("could not send the message", "error", err, "subject", msg.Subject)
 		return fmt.Errorf("could not send the message: %w", err)
 	}
 	slog.Info("the message of the platform was sent", "to", strings.Join(msg.To, ","), "subject", msg.Subject)
+	return nil
+}
+
+// sendWithTLS sends the email with TLS/StartTLS support
+func (s *Sender) sendWithTLS(auth smtp.Auth, from string, to []string, msg []byte) error {
+	host := s.cfg.Host
+	port := s.cfg.Port
+	if port == "" {
+		port = "587"
+	}
+	addr := net.JoinHostPort(host, port)
+
+	// Connect to the server
+	conn, err := net.DialTimeout("tcp", addr, s.cfg.Timeout)
+	if err != nil {
+		return fmt.Errorf("failed to connect to SMTP server: %w", err)
+	}
+	defer conn.Close()
+
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fmt.Errorf("failed to create SMTP client: %w", err)
+	}
+	defer client.Quit()
+
+	// Start TLS if requested
+	if s.cfg.StartTLS {
+		tlsConfig := &tls.Config{
+			ServerName:         host,
+			InsecureSkipVerify: false,
+			MinVersion:         tls.VersionTLS12,
+		}
+		if err = client.StartTLS(tlsConfig); err != nil {
+			return fmt.Errorf("failed to start TLS: %w", err)
+		}
+	} else if s.cfg.TLS {
+		// Implicit TLS (SMTPS) - upgrade connection immediately
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName:         host,
+			InsecureSkipVerify: false,
+			MinVersion:         tls.VersionTLS12,
+		})
+		client, err = smtp.NewClient(tlsConn, host)
+		if err != nil {
+			return fmt.Errorf("failed to create SMTP client over TLS: %w", err)
+		}
+	}
+
+	// Authenticate if credentials provided
+	if auth != nil {
+		if err = client.Auth(auth); err != nil {
+			return fmt.Errorf("SMTP authentication failed: %w", err)
+		}
+	}
+
+	// Send the email
+	if err = client.Mail(from); err != nil {
+		return fmt.Errorf("MAIL FROM failed: %w", err)
+	}
+	for _, addr := range to {
+		if err = client.Rcpt(addr); err != nil {
+			return fmt.Errorf("RCPT TO failed: %w", err)
+		}
+	}
+	w, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("DATA failed: %w", err)
+	}
+	_, err = w.Write(msg)
+	if err != nil {
+		return fmt.Errorf("failed to write message body: %w", err)
+	}
+	err = w.Close()
+	if err != nil {
+		return fmt.Errorf("failed to close message body: %w", err)
+	}
+
 	return nil
 }
 
