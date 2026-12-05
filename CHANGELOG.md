@@ -19,6 +19,12 @@ All notable changes to Hormoz SSL will be documented in this file.
   not part of the repository. The image of the agent of the ssh copies the
   certificate of the root from the directory where it really is. The pipeline
   builds every image of the stack.
+- **Embedded dashboard:** the directory `backend/cmd/hormoz-api/dist` now holds
+  a tracked placeholder (`.gitkeep`), so a fresh clone compiles and tests
+  without the dashboard. The build (via `build.sh`, CI, or Dockerfile) replaces
+  it with the real dashboard. If the binary is built without the dashboard, it
+  still serves the API and answers dashboard routes with a clear 503 instead of
+  a silent 404.
 
 ### Security fixes
 - **Session cookies:** the dashboard now uses an HttpOnly `hormoz_session`
