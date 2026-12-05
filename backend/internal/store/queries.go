@@ -397,32 +397,39 @@ func (s *Store) CleanupExpiredPasswordResetTokens(ctx context.Context) error {
 
 // MFAChallenge represents a stored MFA challenge token.
 type MFAChallenge struct {
-	UserID    int
-	ExpiresAt time.Time
-	UsedAt    *time.Time
+	UserID            int
+	ExpiresAt         time.Time
+	UsedAt            *time.Time
+	FailedAttempts    int
+	MaxFailedAttempts int
+	LastFailedAt      *time.Time
+	LastUsedStep      *int64
 }
 
 // StoreMFAChallenge stores a hashed MFA challenge token for a user.
 func (s *Store) StoreMFAChallenge(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
 	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO mfa_challenges (user_id, token_hash, expires_at)
-		VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt)
+		INSERT INTO mfa_challenges (user_id, token_hash, expires_at, max_failed_attempts)
+		VALUES ($1, $2, $3, 5)`, userID, tokenHash, expiresAt)
 	return err
 }
 
 // GetMFAChallenge retrieves an MFA challenge token by its hash.
 func (s *Store) GetMFAChallenge(ctx context.Context, tokenHash string) (*MFAChallenge, error) {
 	var t MFAChallenge
-	var usedAt *time.Time
+	var usedAt, lastFailedAt *time.Time
+	var lastUsedStep *int64
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT user_id, expires_at, used_at
+		SELECT user_id, expires_at, used_at, failed_attempts, max_failed_attempts, last_failed_at, last_used_step
 		FROM mfa_challenges
 		WHERE token_hash = $1`, tokenHash).
-		Scan(&t.UserID, &t.ExpiresAt, &usedAt)
+		Scan(&t.UserID, &t.ExpiresAt, &usedAt, &t.FailedAttempts, &t.MaxFailedAttempts, &lastFailedAt, &lastUsedStep)
 	if err != nil {
 		return nil, err
 	}
 	t.UsedAt = usedAt
+	t.LastFailedAt = lastFailedAt
+	t.LastUsedStep = lastUsedStep
 	return &t, nil
 }
 
@@ -435,6 +442,41 @@ func (s *Store) ClaimMFAChallenge(ctx context.Context, tokenHash string) (int, e
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
 		RETURNING user_id`, tokenHash).Scan(&userID)
 	return userID, err
+}
+
+// RecordMFAFailure increments the failure counter for a challenge and
+// invalidates it if max attempts exceeded. Returns the user ID and whether
+// the challenge was invalidated.
+func (s *Store) RecordMFAFailure(ctx context.Context, tokenHash string) (int, bool, error) {
+	var userID int
+	var failedAttempts, maxFailedAttempts int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE mfa_challenges
+		SET failed_attempts = failed_attempts + 1,
+		    last_failed_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id, failed_attempts, max_failed_attempts`,
+		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
+	if err != nil {
+		return 0, false, err
+	}
+	invalidate := failedAttempts >= maxFailedAttempts
+	if invalidate {
+		_, _ = s.DB.ExecContext(ctx, `
+			UPDATE mfa_challenges SET used_at = now()
+			WHERE token_hash = $1`, tokenHash)
+	}
+	return userID, invalidate, nil
+}
+
+// RecordMFASuccess records a successful MFA verification and updates
+// the last used step to prevent replay.
+func (s *Store) RecordMFASuccess(ctx context.Context, tokenHash string, step int64) error {
+	_, err := s.DB.ExecContext(ctx, `
+		UPDATE mfa_challenges
+		SET used_at = now(), last_used_step = $2
+		WHERE token_hash = $1 AND used_at IS NULL`, tokenHash, step)
+	return err
 }
 
 // ReleaseMFAChallenge undoes a claim when code verification failed, so a
@@ -466,16 +508,19 @@ func (s *Store) CleanupExpiredMFAChallenges(ctx context.Context) error {
 
 // MFAEnrollmentToken represents a stored MFA enrollment token.
 type MFAEnrollmentToken struct {
-	UserID    int
-	ExpiresAt time.Time
-	UsedAt    *time.Time
+	UserID            int
+	ExpiresAt         time.Time
+	UsedAt            *time.Time
+	FailedAttempts    int
+	MaxFailedAttempts int
+	LastFailedAt      *time.Time
 }
 
 // StoreMFAEnrollmentToken stores a hashed MFA enrollment token for a user.
 func (s *Store) StoreMFAEnrollmentToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
 	_, err := s.DB.ExecContext(ctx, `
-		INSERT INTO mfa_enrollment_tokens (user_id, token_hash, expires_at)
-		VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt)
+		INSERT INTO mfa_enrollment_tokens (user_id, token_hash, expires_at, max_failed_attempts)
+		VALUES ($1, $2, $3, 5)`, userID, tokenHash, expiresAt)
 	return err
 }
 
@@ -497,6 +542,31 @@ func (s *Store) ValidateMFAEnrollmentToken(ctx context.Context, tokenHash string
 		SELECT user_id FROM mfa_enrollment_tokens
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, tokenHash).Scan(&userID)
 	return userID, err
+}
+
+// RecordMFAEnrollmentFailure increments the failure counter for an enrollment token
+// and invalidates it if max attempts exceeded. Returns the user ID and whether
+// the token was invalidated.
+func (s *Store) RecordMFAEnrollmentFailure(ctx context.Context, tokenHash string) (int, bool, error) {
+	var userID int
+	var failedAttempts, maxFailedAttempts int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE mfa_enrollment_tokens
+		SET failed_attempts = failed_attempts + 1,
+		    last_failed_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id, failed_attempts, max_failed_attempts`,
+		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
+	if err != nil {
+		return 0, false, err
+	}
+	invalidate := failedAttempts >= maxFailedAttempts
+	if invalidate {
+		_, _ = s.DB.ExecContext(ctx, `
+			UPDATE mfa_enrollment_tokens SET used_at = now()
+			WHERE token_hash = $1`, tokenHash)
+	}
+	return userID, invalidate, nil
 }
 
 // CleanupExpiredMFAEnrollmentTokens deletes expired and used tokens.

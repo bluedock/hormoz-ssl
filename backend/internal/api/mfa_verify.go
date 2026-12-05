@@ -35,29 +35,48 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tokenHash := auth.HashAPIKey(req.Challenge)
-	userID, err := s.store.ClaimMFAChallenge(r.Context(), tokenHash)
+
+	// First check if the challenge exists and is valid
+	challenge, err := s.store.GetMFAChallenge(r.Context(), tokenHash)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
 		return
 	}
 
-	secret, err := s.totpForUser(r, userID)
+	secret, err := s.totpForUser(r, challenge.UserID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
 		return
 	}
+
+	// Verify the TOTP code and check for replay
+	currentStep := time.Now().Unix() / 30
+	if challenge.LastUsedStep != nil && *challenge.LastUsedStep >= currentStep {
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code has already been used")
+		return
+	}
+
 	if err := mfa.Verify(mfa.Secret(secret), req.Code, time.Now()); err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
-		// A wrong code must not consume the challenge: the user may simply
-		// have mistyped it. Release the claim so another attempt is possible.
-		if rbErr := s.store.ReleaseMFAChallenge(r.Context(), tokenHash); rbErr != nil {
-			slog.Warn("failed to release MFA challenge after invalid code", "error", rbErr)
+
+		// Record the failure and check if we should invalidate the challenge
+		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
+		if failErr != nil {
+			slog.Warn("failed to record MFA failure", "error", failErr)
+		} else if invalidate {
+			s.auditEvent(r, nil, "auth.mfa", "user", "", "invalidate", map[string]any{"reason": "max_failed_attempts"})
 		}
+
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
 		return
 	}
 
-	u, err := s.store.GetUserByID(r.Context(), userID)
+	// Record successful verification and update last used step
+	if err := s.store.RecordMFASuccess(r.Context(), tokenHash, time.Now().Unix()/30); err != nil {
+		slog.Warn("failed to record MFA success", "error", err)
+	}
+
+	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
 		return
@@ -239,6 +258,15 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	}
 	if err := mfa.Verify(mfa.Secret(plain), req.Code, time.Now()); err != nil {
 		s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "failure", nil)
+
+		// Record the failure for the enrollment token
+		_, invalidate, failErr := s.store.RecordMFAEnrollmentFailure(r.Context(), tokenHash)
+		if failErr != nil {
+			slog.Warn("failed to record MFA enrollment failure", "error", failErr)
+		} else if invalidate {
+			s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "invalidate", map[string]any{"reason": "max_failed_attempts"})
+		}
+
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
 		return
 	}
