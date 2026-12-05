@@ -626,7 +626,7 @@ sudo rm /etc/systemd/system/hormoz-ssl.service
 - **Sessions:** JWT with server-side session records; `sid` revocation is
   checked on every request. Logout revokes the session and clears the cookie.
 - **CSRF:** cookie-authenticated state-changing requests require
-  `X-Requested-With: XMLHttpRequest`; the cookie is `HttpOnly`, `SameSite=Lax`,
+  `X-Requested-With: XMLHttpRequest`; the cookie is `HttpOnly`, `SameSite=Strict`,
   and `Secure` when `HORMOZ_COOKIE_SECURE=true`.
 - **RBAC:** permissions such as `certificates.read`, `certificates.issue`,
   `certificates.revoke`, `users.write`, `acme.write`, `audit.read`,

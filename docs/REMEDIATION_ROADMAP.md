@@ -5,6 +5,10 @@
 **Based on:** ENGINEERING_AUDIT.md, SECURITY_REVIEW.md, ARCHITECTURE_REVIEW.md  
 **Status:** Phase 2 — Security Hardening (PLANNING)
 
+> This document is the record of the plan of 2026-12-02 and keeps its
+> phases as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary

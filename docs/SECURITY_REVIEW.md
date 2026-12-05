@@ -6,6 +6,10 @@
 **Scope:** Authentication, authorization, cryptography, PKI/CA, network security, secrets management, audit logging  
 **Status:** Phase 2 — Security Hardening (DOCUMENTATION COMPLETE)
 
+> This document is the record of the review of 2026-12-02 and keeps its
+> findings as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary

@@ -6,6 +6,10 @@
 **Scope:** Complete repository — Go backend, React/TypeScript frontend, database schema, deployment, CI/CD, installers  
 **Status:** Phase 1 — Understand Before Changing (COMPLETE)
 
+> This document is the record of the review of 2026-12-02 and keeps its
+> findings as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary

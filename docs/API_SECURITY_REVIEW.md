@@ -6,6 +6,10 @@
 **Scope:** All REST API endpoints — authentication, authorization, IDOR, injection, XSS, CSRF, SSRF, path traversal, command injection, file uploads, deserialization, resource consumption  
 **Status:** Deep review complete
 
+> This document is the record of the review of 2026-12-02 and keeps its
+> findings as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary

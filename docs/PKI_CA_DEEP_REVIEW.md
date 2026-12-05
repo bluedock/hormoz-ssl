@@ -6,6 +6,10 @@
 **Scope:** Root CA management, Intermediate CA management, certificate signing, issuance policies, expiration, revocation, CRL, OCSP, private key protection, CA backup and recovery, chain validation, key usage/EKU, SAN validation, domain ownership validation, certificate renewal, ACME protocol implementation  
 **Status:** Deep review complete
 
+> This document is the record of the review of 2026-12-02 and keeps its
+> findings as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary

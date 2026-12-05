@@ -6,6 +6,10 @@
 **Scope:** Overall system design, component interactions, data flow, deployment architecture, scalability, single points of failure  
 **Status:** Phase 1 — Documentation Complete
 
+> This document is the record of the review of 2026-12-02 and keeps its
+> findings as they were written. The state of every item today is in
+> `SECURITY_AUDIT.md` at the root of the repository.
+
 ---
 
 ## Executive Summary
