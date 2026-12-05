@@ -84,9 +84,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// MFA enforcement: if global policy requires MFA and user hasn't enrolled,
 	// require enrollment before granting a session.
 	if s.cfg.MFARequired && !user.MFAEnabled {
+		// Issue a short-lived enrollment token that only allows MFA enrollment.
+		enrollmentToken := s.issueMFAEnrollmentToken(r, user.ID)
+		if enrollmentToken == "" {
+			writeError(w, http.StatusInternalServerError, "internal_error", "could not start MFA enrollment")
+			return
+		}
 		s.auditEvent(r, nil, "auth.login", "user", "", "pending_mfa_enrollment", map[string]any{"mfa_enrollment_required": true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"mfa_enrollment_required": true,
+			"enrollment_token":        enrollmentToken,
 			"message":                 "MFA enrollment is required before signing in",
 		})
 		return

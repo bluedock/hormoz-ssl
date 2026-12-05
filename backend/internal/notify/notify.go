@@ -84,7 +84,8 @@ type Message struct {
 // Send sends a message.
 //
 // When the operator has not configured a server, the message goes to the
-// log of the service, so nothing is lost.
+// log of the service, so nothing is lost. The message body is never logged
+// to avoid leaking sensitive information such as password reset tokens.
 func (s *Sender) Send(ctx context.Context, msg Message) error {
 	if len(msg.To) == 0 {
 		return fmt.Errorf("the message has no address")
@@ -92,7 +93,7 @@ func (s *Sender) Send(ctx context.Context, msg Message) error {
 
 	if !s.cfg.Configured() {
 		slog.Info("the message of the platform, no server of mail is configured",
-			"to", strings.Join(msg.To, ","), "subject", msg.Subject, "body", msg.Body)
+			"to", strings.Join(msg.To, ","), "subject", msg.Subject)
 		return nil
 	}
 

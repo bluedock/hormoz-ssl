@@ -446,6 +446,41 @@ func (s *Store) CleanupExpiredMFAChallenges(ctx context.Context) error {
 	return err
 }
 
+// ---- MFA enrollment tokens ----
+
+// MFAEnrollmentToken represents a stored MFA enrollment token.
+type MFAEnrollmentToken struct {
+	UserID    int
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
+// StoreMFAEnrollmentToken stores a hashed MFA enrollment token for a user.
+func (s *Store) StoreMFAEnrollmentToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO mfa_enrollment_tokens (user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3)`, userID, tokenHash, expiresAt)
+	return err
+}
+
+// ClaimMFAEnrollmentToken atomically claims an unused, unexpired enrollment token.
+func (s *Store) ClaimMFAEnrollmentToken(ctx context.Context, tokenHash string) (int, error) {
+	var userID int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE mfa_enrollment_tokens SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id`, tokenHash).Scan(&userID)
+	return userID, err
+}
+
+// CleanupExpiredMFAEnrollmentTokens deletes expired and used tokens.
+func (s *Store) CleanupExpiredMFAEnrollmentTokens(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `
+		DELETE FROM mfa_enrollment_tokens
+		WHERE used_at IS NOT NULL OR expires_at < now()`)
+	return err
+}
+
 // ---- domains ----
 
 // CreateDomain inserts a domain.

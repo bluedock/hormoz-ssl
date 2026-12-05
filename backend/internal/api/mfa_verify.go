@@ -139,4 +139,135 @@ func (s *Server) issueMFAChallenge(r *http.Request, userID int) string {
 	return token
 }
 
+// issueMFAEnrollmentToken creates a short-lived enrollment token for MFA enrollment.
+// The token is stored in the database so it survives restarts and works across instances.
+func (s *Server) issueMFAEnrollmentToken(r *http.Request, userID int) string {
+	token, err := authRandomToken(32)
+	if err != nil {
+		return ""
+	}
+	tokenHash := auth.HashAPIKey(token)
+	expiresAt := time.Now().Add(10 * time.Minute)
+	if err := s.store.StoreMFAEnrollmentToken(r.Context(), userID, tokenHash, expiresAt); err != nil {
+		slog.Warn("failed to store MFA enrollment token", "user_id", userID, "error", err)
+		return ""
+	}
+	return token
+}
+
+// handleMFAEnrollWithToken allows MFA enrollment using an enrollment token (no session required).
+// This is used when MFA is required by policy but the user hasn't enrolled yet.
+func (s *Server) handleMFAEnrollWithToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	if req.EnrollmentToken == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "enrollment token is required")
+		return
+	}
+
+	tokenHash := auth.HashAPIKey(req.EnrollmentToken)
+	userID, err := s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
+		return
+	}
+
+	// The enrollment token is valid, proceed with MFA enrollment
+	secret, err := mfa.GenerateSecret()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate a TOTP secret")
+		return
+	}
+	sealed, err := s.keyring.SealAndWrap([]byte(secret))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not protect the TOTP secret")
+		return
+	}
+	if err := s.store.SetPendingTOTP(r.Context(), userID, sealed); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the TOTP secret")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret":  string(secret),
+		"uri":     mfa.ProvisioningURI(secret, "", "Hormoz SSL"),
+		"issuer":  "Hormoz SSL",
+		"account": "",
+		"digits":  mfa.Digits,
+		"period":  mfa.Period,
+	})
+}
+
+// handleMFAConfirmWithToken confirms MFA enrollment using an enrollment token.
+func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EnrollmentToken string `json:"enrollment_token"`
+		Code            string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	if req.EnrollmentToken == "" || req.Code == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "enrollment token and code are required")
+		return
+	}
+
+	tokenHash := auth.HashAPIKey(req.EnrollmentToken)
+	userID, err := s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
+		return
+	}
+
+	sealed, err := s.store.GetPendingTOTP(r.Context(), userID)
+	if err != nil || sealed == "" {
+		writeError(w, http.StatusBadRequest, "no_pending_enrolment", "start the enrolment before confirming it")
+		return
+	}
+	plain, err := s.keyring.OpenAndUnwrap(sealed)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not read the TOTP secret")
+		return
+	}
+	if err := mfa.Verify(mfa.Secret(plain), req.Code, time.Now()); err != nil {
+		s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "failure", nil)
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+		return
+	}
+	if err := s.store.EnableTOTP(r.Context(), userID, sealed); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not enable the second factor")
+		return
+	}
+	s.auditEvent(r, nil, "auth.mfa_enable", "user", "", "success", nil)
+
+	// Now issue a proper session since MFA is enrolled
+	u, err := s.store.GetUserByID(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
+		return
+	}
+	perms, err := s.store.RolePermissions(r.Context(), u.Role)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not load permissions")
+		return
+	}
+	tok, sessionID, exp, err := s.tokens.Issue(u.ID, u.Username, u.Role)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not issue token")
+		return
+	}
+	if err := s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
+		return
+	}
+	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success", map[string]any{"mfa": true})
+	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
+	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, u.ID, u.Username, u.Email, u.Role, perms, browserClient(r)))
+}
+
 var _ = store.ErrNotFound
