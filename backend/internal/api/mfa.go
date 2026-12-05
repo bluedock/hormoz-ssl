@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -151,7 +150,9 @@ func (s *Server) handleMFADisable(w http.ResponseWriter, r *http.Request) {
 	}
 	// Revoke all sessions when MFA is disabled (security: MFA change = revoke sessions)
 	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
-		slog.Warn("failed to revoke sessions after MFA disable", "user_id", u.ID, "error", err)
+		s.auditEvent(r, p, "user.mfa_disable", "user", "", "failed", map[string]any{"reason": "revoke_failed"})
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke sessions after MFA disable")
+		return
 	}
 	s.auditEvent(r, p, "user.mfa_disable", "user", "", "success", map[string]any{"sessions_revoked": true})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "disabled", "mfa_enabled": false, "message": "MFA disabled, all sessions revoked"})

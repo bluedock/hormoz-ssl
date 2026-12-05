@@ -16,9 +16,13 @@
   `handlers_auth.go`); command line clients still receive the token in the
   body
 - [x] **No session invalidation on password change** - every session of the
-  user is revoked on a password or MFA change
+  user is revoked on a password or MFA change; failures to revoke now cause
+  the operation to fail with an error response (`handlers_auth.go:228-238`,
+  `handlers_auth.go:356-366`, `mfa.go:152-158`)
 - [x] **No maximum concurrent sessions** - `HORMOZ_MAX_SESSIONS_PER_USER`,
-  default 10, the oldest session is revoked
+  default 10, the oldest session is revoked; DB errors during session count
+  or revocation now fail the login instead of silently bypassing the limit
+  (`handlers_auth.go:90-106`, `mfa_verify.go:90-108`)
 - [x] **No key rotation** - `HORMOZ_JWT_SECRET_PREVIOUS` verifies the tokens
   of the previous key during one session lifetime (`auth.TokenIssuer`,
   test `TestJWTRotationAcceptsOldTokensOnlyDuringTheWindow`)
@@ -72,7 +76,9 @@
   stack without encryption of the volume; a deployment that stores the data
   outside the host must enable the encryption of the disk
 - [x] **Backups without authentication** - the archives use `age`
-  (ChaCha20-Poly1305); there is no unauthenticated fallback
+  (ChaCha20-Poly1305); there is no unauthenticated fallback; passphrase is
+  now required from external source (`BACKUP_PASSPHRASE` or
+  `BACKUP_PASSPHRASE_FILE`); no default fallback to file in backup directory
 
 ### 5. Input Validation & Injection
 - [x] **Potential SQL injection in ListCertificates** - the limit and the

@@ -49,7 +49,7 @@ cp docker-compose.yml "$WORK/"
 cp .env "$WORK/env.backup" 2>/dev/null || true
 chmod 600 "$WORK/env.backup" 2>/dev/null || true
 
-# Determine passphrase source
+# Determine passphrase source - MUST be provided externally for security
 PASSPHRASE="${BACKUP_PASSPHRASE:-}"
 PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-}"
 
@@ -58,20 +58,13 @@ if [ -z "$PASSPHRASE" ]; then
     PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
     echo "==> using passphrase from $PASSPHRASE_FILE"
   elif [ -n "$PASSPHRASE_FILE" ]; then
-    # Generate a new passphrase and store it in the specified file
-    openssl rand -base64 48 | tr -d '\n' > "$PASSPHRASE_FILE"
-    chmod 600 "$PASSPHRASE_FILE"
-    PASSPHRASE="$(cat "$PASSPHRASE_FILE")"
-    echo "==> generated new passphrase at $PASSPHRASE_FILE"
+    echo "error: passphrase file not found: $PASSPHRASE_FILE" >&2
+    exit 1
   else
-    # Default to a hidden file in the backup directory (not backup.pass)
-    PASSPHRASE_FILE="$DEST/.backup-passphrase"
-    if [ ! -f "$PASSPHRASE_FILE" ]; then
-      openssl rand -base64 48 | tr -d '\n' > "$PASSPHRASE_FILE"
-      chmod 600 "$PASSPHRASE_FILE"
-    fi
-    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
-    echo "==> using passphrase from $PASSPHRASE_FILE"
+    echo "error: no passphrase source configured. Set BACKUP_PASSPHRASE or BACKUP_PASSPHRASE_FILE" >&2
+    echo "  BACKUP_PASSPHRASE=        # passphrase directly in environment" >&2
+    echo "  BACKUP_PASSPHRASE_FILE=   # path to file containing passphrase" >&2
+    exit 1
   fi
 else
   echo "==> using BACKUP_PASSPHRASE from the environment"

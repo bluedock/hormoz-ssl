@@ -42,13 +42,10 @@ if [ -z "$PASSPHRASE" ]; then
     echo "error: passphrase file not found: $PASSPHRASE_FILE" >&2
     exit 2
   else
-    # Default to .backup-passphrase in the backup directory
-    PASSPHRASE_FILE="$(dirname "$ENC")/.backup-passphrase"
-    if [ ! -f "$PASSPHRASE_FILE" ]; then
-      echo "error: no passphrase: set BACKUP_PASSPHRASE or BACKUP_PASSPHRASE_FILE, or ensure .backup-passphrase exists beside the backup" >&2
-      exit 2
-    fi
-    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
+    echo "error: no passphrase source configured. Set BACKUP_PASSPHRASE or BACKUP_PASSPHRASE_FILE" >&2
+    echo "  BACKUP_PASSPHRASE=        # passphrase directly in environment" >&2
+    echo "  BACKUP_PASSPHRASE_FILE=   # path to file containing passphrase" >&2
+    exit 2
   fi
 fi
 

@@ -76,7 +76,9 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	// Session fixation protection: a successful MFA login invalidates
 	// existing sessions just like a password login does.
 	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
-		slog.Warn("failed to revoke existing sessions on MFA login", "user_id", u.ID, "error", err)
+		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_failed", "mfa": true})
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke existing sessions")
+		return
 	}
 	perms, err := s.store.RolePermissions(r.Context(), u.Role)
 	if err != nil {
@@ -85,15 +87,19 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.RecordLoginSuccess(r.Context(), u.ID)
 
-	// Enforce max sessions per user
+	// Enforce max sessions per user - fail if DB error to avoid bypassing the limit
 	if s.cfg.MaxSessionsPerUser > 0 {
 		count, err := s.store.CountActiveSessions(r.Context(), u.ID)
 		if err != nil {
-			slog.Warn("failed to count active sessions", "user_id", u.ID, "error", err)
+			s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_count_failed", "mfa": true})
+			writeError(w, http.StatusInternalServerError, "internal_error", "could not verify session limit")
+			return
 		} else if count >= s.cfg.MaxSessionsPerUser {
-			// Revoke oldest session
+			// Revoke oldest session - fail if revocation fails
 			if err := s.store.RevokeOldestSession(r.Context(), u.ID); err != nil {
-				slog.Warn("failed to revoke oldest session", "user_id", u.ID, "error", err)
+				s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_oldest_failed", "mfa": true})
+				writeError(w, http.StatusInternalServerError, "internal_error", "could not enforce session limit")
+				return
 			}
 			s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.session_limit", "session", "", "revoked_oldest", map[string]any{"max_sessions": s.cfg.MaxSessionsPerUser})
 		}
