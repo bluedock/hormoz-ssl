@@ -473,6 +473,16 @@ func (s *Store) ClaimMFAEnrollmentToken(ctx context.Context, tokenHash string) (
 	return userID, err
 }
 
+// ValidateMFAEnrollmentToken checks if an enrollment token is valid (unused and unexpired)
+// without consuming it. Returns the user ID if valid.
+func (s *Store) ValidateMFAEnrollmentToken(ctx context.Context, tokenHash string) (int, error) {
+	var userID int
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT user_id FROM mfa_enrollment_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, tokenHash).Scan(&userID)
+	return userID, err
+}
+
 // CleanupExpiredMFAEnrollmentTokens deletes expired and used tokens.
 func (s *Store) CleanupExpiredMFAEnrollmentTokens(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `

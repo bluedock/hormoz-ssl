@@ -171,7 +171,7 @@ func (s *Server) handleMFAEnrollWithToken(w http.ResponseWriter, r *http.Request
 	}
 
 	tokenHash := auth.HashAPIKey(req.EnrollmentToken)
-	userID, err := s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+	userID, err := s.store.ValidateMFAEnrollmentToken(r.Context(), tokenHash)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
 		return
