@@ -4,6 +4,22 @@ All notable changes to Hormoz SSL will be documented in this file.
 
 ## [Unreleased] - Security Audit Remediation
 
+### History
+- **Secrets in the history of Git:** the seed of the second factor, the
+  credential of the external account binding, the state of the challenges and
+  the certificates and the backup file of the proxy that were committed in the
+  first release were removed from every commit with `git filter-repo`. The
+  public certificates and the public key of the provisioner of the ssh stay.
+  The credentials themselves must be rotated by the operator: removing them
+  from the history does not revoke them.
+
+### Build
+- **Images:** the image of the API builds the dashboard and embeds it in the
+  binary, so the build of the image no longer depends on a directory that is
+  not part of the repository. The image of the agent of the ssh copies the
+  certificate of the root from the directory where it really is. The pipeline
+  builds every image of the stack.
+
 ### Security fixes
 - **Session cookies:** the dashboard now uses an HttpOnly `hormoz_session`
   cookie instead of `localStorage`; cookie-authenticated state-changing requests
