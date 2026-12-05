@@ -406,7 +406,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	scopes := make([]string, 0, len(req.Scopes))
 	for _, scope := range req.Scopes {
-		if allowed[scope] {
+		if allowed[scope] || allowed["*"] {
 			scopes = append(scopes, scope)
 		}
 	}

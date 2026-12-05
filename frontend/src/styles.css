@@ -513,7 +513,12 @@ label {
   .layout { flex-direction: column; }
   .sidebar { width: 100%; flex: none; height: auto; position: static; flex-direction: row; flex-wrap: wrap; padding: 12px; gap: 8px; }
   .brand { margin-bottom: 0; border-bottom: none; border-right: 1px solid var(--border); padding-right: 16px; padding-bottom: 0; }
-  .nav-section, .sidebar-footer { display: none; }
+  /* The sections are only labels; the sign-out stays reachable, so an
+     operator on a small screen can end the session. */
+  .nav-section { display: none; }
+  .sidebar-footer { display: flex; align-items: center; gap: 8px; width: 100%; }
+  .sidebar-footer > div { margin-top: 0 !important; }
+  .sidebar-footer .btn { margin-top: 0 !important; width: auto !important; }
   .main { padding: 16px; }
 }
 

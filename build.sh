@@ -20,7 +20,7 @@ FRONTEND_DIR="$PROJECT_ROOT/frontend"
 
 # Check for Go
 if ! command -v go &> /dev/null; then
-    echo -e "${RED}Go is not installed. Please install Go 1.24+ first.${NC}"
+    echo -e "${RED}Go is not installed. Please install Go 1.26+ first.${NC}"
     exit 1
 fi
 

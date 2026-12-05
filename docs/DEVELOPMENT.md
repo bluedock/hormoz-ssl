@@ -26,7 +26,7 @@ docker run --rm \
   -w /src \
   -e GOFLAGS=-mod=mod -e GOPROXY=https://proxy.golang.org,direct \
   -e GOCACHE=/root/.cache/go-build \
-  golang:1.24-alpine sh -c 'go build ./... && go vet ./...'
+  golang:1.27.4-alpine sh -c 'go build ./... && go vet ./...'
 ```
 
 `scripts/gobuild.sh` wraps the same command.

@@ -13,4 +13,4 @@ docker run --rm \
   -e GOPROXY=https://proxy.golang.org,direct \
   -e GOCACHE=/root/.cache/go-build \
   -e GOMODCACHE=/go/pkg/mod \
-  golang:1.24-alpine "$@"
+  golang:1.27.4-alpine "$@"

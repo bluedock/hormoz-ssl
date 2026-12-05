@@ -64,7 +64,7 @@ the live directory is `/acme/acme/directory`.
 
 ### Management API (Go)
 
-`backend/` is a Go 1.24 service:
+`backend/` is a Go 1.26 service:
 
 | Package | Responsibility |
 |---|---|

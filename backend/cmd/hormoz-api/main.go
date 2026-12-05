@@ -64,7 +64,16 @@ func main() {
 
 	au := audit.New(st.DB)
 	trustFiles := append([]string{cfg.StepCARootCAFile}, cfg.StepCATrustFiles...)
-	caClient := ca.New(cfg.StepCAServer, cfg.StepCAName, cfg.AdminPassword, trustFiles...)
+	caOpts := ca.Options{
+		TrustFiles:  trustFiles,
+		Fingerprint: cfg.StepCAFingerprint,
+		ServerName:  cfg.StepCAServerName,
+	}
+	caClient, err := ca.New(cfg.StepCAServer, cfg.StepCAName, cfg.AdminPassword, caOpts)
+	if err != nil {
+		// The platform must not talk to an authority it cannot verify.
+		log.Fatalf("certificate authority error: %v", err)
+	}
 
 	// Bootstrap the first administrator when configured and no users exist yet.
 	if cfg.BootstrapAdminPass != "" {

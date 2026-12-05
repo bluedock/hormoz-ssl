@@ -10,28 +10,38 @@ export default function CertificateDetail() {
   const chain = useAsync(() => api.get<string>(`/certificates/${id}/chain`), [id]);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"renew" | "revoke" | null>(null);
 
   const revoke = async () => {
+    if (!window.confirm("Revoke this certificate? The clients that trust it will refuse it.")) {
+      return;
+    }
     setError(null);
     setMessage(null);
+    setBusy("revoke");
     try {
       await api.post(`/certificates/${id}/revoke`, { reason: 1, reason_text: "revoked from the dashboard" });
       setMessage("The certificate was revoked.");
       cert.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "revocation failed");
+    } finally {
+      setBusy(null);
     }
   };
 
   const renew = async () => {
     setError(null);
     setMessage(null);
+    setBusy("renew");
     try {
       await api.post(`/certificates/${id}/renew`);
       setMessage("The certificate was renewed.");
       cert.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "renewal failed");
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -50,11 +60,15 @@ export default function CertificateDetail() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 10 }}>
-          <button className="btn" onClick={renew}>
-            {t("cert.renewNow")}
+          <button className="btn" onClick={renew} disabled={busy !== null}>
+            {busy === "renew" ? <span className="spinner" /> : t("cert.renewNow")}
           </button>
-          <button className="btn btn-danger" onClick={revoke} disabled={c.status === "revoked"}>
-            Revoke
+          <button
+            className="btn btn-danger"
+            onClick={revoke}
+            disabled={busy !== null || c.status === "revoked"}
+          >
+            {busy === "revoke" ? <span className="spinner" /> : "Revoke"}
           </button>
         </div>
       </div>
@@ -106,7 +120,7 @@ export default function CertificateDetail() {
           <div className="card-title" style={{ margin: "18px 0 10px" }}>
             {t("cert.chain")}
           </div>
-          <div className="copy-box">{chain.data ?? "loading…"}</div>
+          <div className="copy-box">{chain.loading ? "loading…" : chain.error ? chain.error : chain.data}</div>
           <div style={{ marginTop: 10 }}>
             <CopyButton value={chain.data ?? ""} label="Copy chain" />
           </div>

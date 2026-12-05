@@ -97,7 +97,11 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 		frontendFS: frontendFS,
 		notifyAt:   make(map[string]time.Time),
 	}
-	s.acmeProxy = newACMEProxy(cfg.StepCAServer, cfg.PublicACMEURL, cfg.StepCATrustFiles)
+	s.acmeProxy = newACMEProxy(cfg.StepCAServer, cfg.PublicACMEURL, ca.Options{
+		TrustFiles:  cfg.StepCATrustFiles,
+		Fingerprint: cfg.StepCAFingerprint,
+		ServerName:  cfg.StepCAServerName,
+	})
 	// The check of the external account binding of the ACME protocol.
 	// The keys of the bindings belong to the platform, so the check
 	// happens in the proxy, before the request reaches the authority.
@@ -379,6 +383,9 @@ func (s *Server) authenticate(r *http.Request) (*Principal, error) {
 				if len(scopes) == 0 {
 					return nil, errAuth("API key has no valid scopes")
 				}
+				// Record the use of the key, so an operator can see which
+				// credentials are still in use and rotate the old ones.
+				s.store.TouchAPIKey(r.Context(), c.ID)
 				return &Principal{UserID: u.ID, Username: u.Username, Role: u.Role, Scopes: scopes, APIKey: true}, nil
 			}
 			return nil, errAuth("invalid API key")
@@ -451,9 +458,9 @@ func buildCSP(nonce string) string {
 	return fmt.Sprintf(
 		"default-src 'self'; "+
 			"script-src 'self' 'nonce-%s'; "+
-			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
-			"font-src 'self' https://fonts.gstatic.com data:; "+
-			"img-src 'self' data: https:; "+
+			"style-src 'self' 'unsafe-inline'; "+
+			"font-src 'self' data:; "+
+			"img-src 'self' data:; "+
 			"connect-src 'self'; "+
 			"frame-ancestors 'none'; "+
 			"base-uri 'self'; "+
@@ -466,10 +473,10 @@ func buildCSP(nonce string) string {
 func buildCSPReportOnly(nonce string) string {
 	return fmt.Sprintf(
 		"default-src 'self'; "+
-			"script-src 'self' 'nonce-%s' 'unsafe-eval'; "+
-			"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
-			"font-src 'self' https://fonts.gstatic.com data:; "+
-			"img-src 'self' data: https:; "+
+			"script-src 'self' 'nonce-%s'; "+
+			"style-src 'self' 'unsafe-inline'; "+
+			"font-src 'self' data:; "+
+			"img-src 'self' data:; "+
 			"connect-src 'self'; "+
 			"frame-ancestors 'none'; "+
 			"base-uri 'self'; "+

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { api, type Certificate, type Overview } from "../lib/api";
-import { Card, StatusBadge, fmtDate, useAsync } from "../components/ui";
+import { Alert, Card, StatusBadge, fmtDate, useAsync } from "../components/ui";
 import { t } from "../i18n";
 
 export default function Dashboard() {
@@ -82,6 +82,8 @@ export default function Dashboard() {
           <div className="empty">
             <span className="spinner" />
           </div>
+        ) : certs.error ? (
+          <Alert kind="error">{certs.error}</Alert>
         ) : certs.data && certs.data.items.length > 0 ? (
           <table>
             <thead>

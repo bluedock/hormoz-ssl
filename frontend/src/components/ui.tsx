@@ -44,7 +44,13 @@ export function Card({
 }
 
 export function Alert({ kind, children }: { kind: "error" | "ok" | "info"; children: ReactNode }) {
-  return <div className={`alert alert-${kind}`}>{children}</div>;
+  // The role tells the screen reader that the message appeared, so a failure
+  // is announced instead of being silently shown.
+  return (
+    <div className={`alert alert-${kind}`} role={kind === "error" ? "alert" : "status"}>
+      {children}
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

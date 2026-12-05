@@ -101,3 +101,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck
           git ls-files '*.sh' | xargs shellcheck -x
+      - name: Build the images
+        # The images are the artefact that a deployment runs. Building them
+        # here catches a builder that is older than the directive of
+        # go.mod, and a lock file that the image does not honour.
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret-postgres
+          HORMOZ_JWT_SECRET: ci-only-not-a-real-secret-jwt-value-0000000000000000000000
+          HORMOZ_KEYRING_SECRET: ci-only-not-a-real-secret-keyring-value-000000000000000000
+          HORMOZ_BOOTSTRAP_ADMIN_PASSWORD: ci-only-not-a-real-secret-admin-000000000000
+          GRAFANA_ADMIN_PASSWORD: ci-only-not-a-real-secret-grafana-000000000000
+        run: docker compose build api frontend

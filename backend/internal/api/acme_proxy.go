@@ -10,9 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/hormoz-ssl/backend/internal/ca"
 )
 
 // The ACME proxy of the platform.
@@ -42,31 +43,19 @@ type acmeProxy struct {
 	bind func(ctx context.Context, kid string)
 }
 
-func newACMEProxy(upstream, publicURL string, trustFiles []string) *acmeProxy {
+func newACMEProxy(upstream, publicURL string, opts ca.Options) *acmeProxy {
 	// The authority serves a certificate that the Intermediate CA of the
 	// platform signed, so the connection is verified with the trust files
-	// of the platform. Without them the connection falls back to the
-	// trust store of the system, which does not know the authority.
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if len(trustFiles) > 0 {
-		pool := x509.NewCertPool()
-		loaded := false
-		for _, file := range trustFiles {
-			data, err := os.ReadFile(file)
-			if err != nil {
-				continue
-			}
-			if pool.AppendCertsFromPEM(data) {
-				loaded = true
-			}
-		}
-		if loaded {
-			tlsConfig.RootCAs = pool
-		} else {
-			// Failing open to the system pool would allow a MITM with any
-			// publicly trusted certificate to impersonate the authority.
-			slog.Error("no ACME trust file could be loaded; the system trust store will be used")
-		}
+	// of the platform. When those files cannot be loaded the connection
+	// fails: falling back to the system trust store would let a MITM with
+	// any publicly trusted certificate impersonate the authority.
+	tlsConfig, err := ca.TLSConfig(opts)
+	if err != nil {
+		slog.Error("the ACME proxy has no usable trust configuration", "error", err)
+		// An empty pool accepts no certificate at all. The proxy must not
+		// reach the authority over a connection it cannot verify, and it
+		// must not fall back to the public trust store either.
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()}
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()

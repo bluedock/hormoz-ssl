@@ -109,15 +109,7 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success",
 		map[string]any{"mfa": true})
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": tok,
-		"token_type":   "Bearer",
-		"expires_at":   exp,
-		"user": map[string]any{
-			"id": u.ID, "username": u.Username, "email": u.Email,
-			"role": u.Role, "permissions": perms,
-		},
-	})
+	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, u.ID, u.Username, u.Email, u.Role, perms, browserClient(r)))
 }
 
 // issueMFAChallenge creates a short-lived challenge for the second step.

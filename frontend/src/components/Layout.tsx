@@ -1,6 +1,8 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { api, setToken, type User } from "../lib/api";
+import { api, SESSION_EXPIRED, type User } from "../lib/api";
+import { useLocale } from "../i18n";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 type NavItem = {
   section?: string;
@@ -38,6 +40,9 @@ function allowed(item: NavItem, user: User | null) {
 export default function Layout() {
   const [user, setUser] = useState<User | null>(null);
   const navigate = useNavigate();
+  // The locale is a React value, so a language change renders the shell and
+  // the pages again.
+  useLocale();
 
   useEffect(() => {
     let active = true;
@@ -50,7 +55,6 @@ export default function Layout() {
       })
       .catch(() => {
         if (active) {
-          setToken(null);
           navigate("/login", { replace: true });
         }
       });
@@ -59,13 +63,25 @@ export default function Layout() {
     };
   }, [navigate]);
 
+  // A request that comes back with 401 means the session is gone. The
+  // privileged view is dropped and the operator goes back to the sign-in
+  // page instead of looking at a stale screen.
+  useEffect(() => {
+    const expired = () => {
+      setUser(null);
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener(SESSION_EXPIRED, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED, expired);
+  }, [navigate]);
+
   const logout = async () => {
     try {
       await api.post("/auth/logout");
     } catch {
       /* session dropped locally regardless */
     }
-    setToken(null);
+    setUser(null);
     navigate("/login");
   };
 
@@ -82,7 +98,7 @@ export default function Layout() {
 
         {NAV.map((item, i) =>
           item.section ? (
-            <div className="nav-section" key={`s${i}`} aria-hidden="true">
+            <div className="nav-section" key={`s${i}`}>
               {item.section}
             </div>
           ) : allowed(item, user) ? (
@@ -101,6 +117,7 @@ export default function Layout() {
         <div className="sidebar-footer">
           <div style={{ fontWeight: 600, marginTop: 10 }}>{user?.username ?? "—"}</div>
           <div style={{ fontSize: "12px", color: "var(--muted)" }}>{user?.role ?? ""}</div>
+          <LanguageSwitcher />
           <button className="btn btn-sm" style={{ marginTop: 10, width: "100%" }} onClick={logout}>
             Sign Out
           </button>

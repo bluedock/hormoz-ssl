@@ -295,8 +295,8 @@ services:
           memory: 64M
 
   caddy:
-    # The image is built from the source with Go 1.24, so the proxy can
-    # offer the hybrid post-quantum group X25519MLKEM768.
+    # The image is built from the source with a recent Go release, so the
+    # proxy can offer the hybrid post-quantum group X25519MLKEM768.
     build:
       context: ./deployment/caddy
       dockerfile: Dockerfile

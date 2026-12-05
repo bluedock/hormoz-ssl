@@ -76,9 +76,9 @@ lint: ## Vet the Go code and build the dashboard
 	docker run --rm -v "$(PWD)/backend:/src" -w /src \
 		-v "$(PWD)/.cache/gomod:/go/pkg/mod" -v "$(PWD)/.cache/gobuild:/root/.cache/go-build" \
 		-e GOFLAGS=-mod=mod -e GOPROXY=https://proxy.golang.org,direct -e GOCACHE=/root/.cache/go-build \
-		golang:1.24-alpine sh -c 'go vet ./...'
-	docker run --rm -v "$(PWD)/frontend:/app" -w /app node:20-alpine sh -c \
-		'npm install --no-audit --no-fund >/dev/null 2>&1 && npm run build'
+		golang:1.27.4-alpine sh -c 'go vet ./...'
+	docker run --rm -v "$(PWD)/frontend:/app" -w /app node:22-alpine sh -c \
+		'npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build'
 
 .PHONY: scan
 scan: ## Run the dependency vulnerability scans

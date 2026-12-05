@@ -29,12 +29,18 @@ export default function Domains() {
   };
 
   const remove = async (id: number) => {
+    if (!window.confirm("Delete this domain? The certificates issued for it stay, but the domain is no longer renewed.")) {
+      return;
+    }
     setError(null);
+    setBusy(true);
     try {
       await api.del(`/domains/${id}`);
       list.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "could not delete the domain");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -102,7 +108,7 @@ export default function Domains() {
                   <td>{d.auto_renew ? "yes" : "no"}</td>
                   <td className="mono">{fmtDate(d.created_at)}</td>
                   <td>
-                    <button className="btn btn-sm btn-danger" onClick={() => remove(d.id)}>
+                    <button className="btn btn-sm btn-danger" onClick={() => remove(d.id)} disabled={busy}>
                       Delete
                     </button>
                   </td>

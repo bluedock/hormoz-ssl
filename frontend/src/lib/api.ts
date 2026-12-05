@@ -10,19 +10,10 @@ export class ApiError extends Error {
 
 // The session lives in an HttpOnly, Secure, SameSite=Strict cookie set by
 // the server. JavaScript never holds the token, so XSS cannot exfiltrate it.
-// A custom header accompanies state-changing requests as CSRF protection.
-export function setToken(t: string | null) {
-  // Kept for source compatibility; the token itself is in an HttpOnly cookie.
-  // Only a local "logged in" marker is kept in sessionStorage.
-  if (t) sessionStorage.setItem("hormoz.session", "1");
-  else sessionStorage.removeItem("hormoz.session");
-}
+// A custom header accompanies every request as CSRF protection.
 
-export function getToken() {
-  // The browser sends the cookie automatically. This only reports whether
-  // the app has completed a login in this page session.
-  return sessionStorage.getItem("hormoz.session") === "1";
-}
+// The event the shell listens to when the session is no longer valid.
+export const SESSION_EXPIRED = "hormoz:session-expired";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -36,7 +27,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: "include",
   });
   if (res.status === 401) {
-    sessionStorage.removeItem("hormoz.session");
+    // The session is gone or expired. The shell reacts to the event and
+    // sends the operator back to the sign-in page.
+    window.dispatchEvent(new Event(SESSION_EXPIRED));
     throw new ApiError(401, "session expired, please sign in again");
   }
   const text = await res.text();

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hormoz-ssl/backend/internal/config"
 	hormozcrypto "github.com/hormoz-ssl/backend/internal/crypto"
@@ -113,6 +114,84 @@ func TestRequestIDMiddlewarePropagatesAndValidates(t *testing.T) {
 		}
 		if got := rec.Header().Get("X-Request-ID"); got != seen {
 			t.Fatalf("response header %q does not match the log ID %q", got, seen)
+		}
+	}
+}
+
+func TestSessionTokenStaysOutOfTheAnswerOfTheDashboard(t *testing.T) {
+	exp := time.Now().Add(time.Hour)
+	perms := []string{"certificates.read"}
+
+	// The dashboard authenticates with the HttpOnly cookie, so the answer
+	// must not carry the token in a place that a script could read.
+	browser := sessionResponse("the-token", exp, 1, "admin", "admin@example.com", "admin", perms, true)
+	if _, ok := browser["access_token"]; ok {
+		t.Fatal("the token was put in the answer of the dashboard")
+	}
+	if _, ok := browser["token_type"]; ok {
+		t.Fatal("the token type was put in the answer of the dashboard")
+	}
+	if _, ok := browser["user"]; !ok {
+		t.Fatal("the answer of the dashboard carries no user")
+	}
+
+	// A command line client does not send the header of the dashboard and
+	// keeps receiving the token, so the public API does not break.
+	cli := sessionResponse("the-token", exp, 1, "admin", "admin@example.com", "admin", perms, false)
+	if cli["access_token"] != "the-token" {
+		t.Fatal("the command line client did not receive the token")
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	if browserClient(req) {
+		t.Fatal("a request without the header of the dashboard was taken for the dashboard")
+	}
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	if !browserClient(req) {
+		t.Fatal("the dashboard was not recognised")
+	}
+}
+
+func TestContentSecurityPolicyNamesNoThirdParty(t *testing.T) {
+	policy := buildCSP("the-nonce")
+
+	// The dashboard loads no font, no script and no image from another
+	// origin, so the policy must not name one. A name of an outside origin
+	// would let a script of a third party read the session of the operator.
+	for _, forbidden := range []string{"http://", "https://", "*"} {
+		if strings.Contains(policy, forbidden) {
+			t.Fatalf("the policy names an outside origin (%s): %q", forbidden, policy)
+		}
+	}
+	if !strings.Contains(policy, "script-src 'self' 'nonce-the-nonce'") {
+		t.Fatalf("the policy does not bind the script to the nonce: %q", policy)
+	}
+	if !strings.Contains(policy, "object-src 'none'") {
+		t.Fatalf("the policy does not forbid the plugins: %q", policy)
+	}
+	if !strings.Contains(policy, "frame-ancestors 'none'") {
+		t.Fatalf("the policy does not forbid the framing: %q", policy)
+	}
+}
+
+func TestSecurityHeadersAreAlwaysSet(t *testing.T) {
+	s := &Server{}
+	h := s.securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+	for _, name := range []string{
+		"X-Content-Type-Options",
+		"X-Frame-Options",
+		"Referrer-Policy",
+		"Permissions-Policy",
+		"Strict-Transport-Security",
+		"Content-Security-Policy",
+	} {
+		if rec.Header().Get(name) == "" {
+			t.Errorf("the header %s is missing", name)
 		}
 	}
 }

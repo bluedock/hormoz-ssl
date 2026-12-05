@@ -1,22 +1,20 @@
-import { useEffect, useState } from "react";
-import { locale, setLocale, type Locale } from "../i18n";
+import { useEffect } from "react";
+import { setLocale, useLocale, type Locale } from "../i18n";
 
 const STORAGE_KEY = "hormoz.locale";
 
 export default function LanguageSwitcher() {
-  const [current, setCurrent] = useState<Locale>(locale());
+  const current = useLocale();
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY) as Locale | null;
     if (stored === "fa" || stored === "en") {
       setLocale(stored);
-      setCurrent(stored);
     }
   }, []);
 
   const change = (next: Locale) => {
     setLocale(next);
-    setCurrent(next);
     localStorage.setItem(STORAGE_KEY, next);
   };
 

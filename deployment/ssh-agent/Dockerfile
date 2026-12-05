@@ -7,7 +7,7 @@
 #
 # The agent listens on the internal network of the stack only, and it is
 # not published on the host.
-FROM golang:1.24-alpine AS build
+FROM golang:1.27.4-alpine AS build
 
 WORKDIR /src/backend
 

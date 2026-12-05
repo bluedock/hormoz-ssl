@@ -36,12 +36,18 @@ export default function EABKeys() {
   };
 
   const revoke = async (id: number) => {
+    if (!window.confirm("Revoke this binding? The customer that holds it cannot register an account any more.")) {
+      return;
+    }
     setError(null);
+    setBusy(true);
     try {
       await api.del(`/eab/keys/${id}`);
       list.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "could not revoke the binding");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -140,7 +146,7 @@ export default function EABKeys() {
                   </td>
                   <td>
                     {!k.revoked_at && !k.bound_at && (
-                      <button className="btn btn-sm btn-danger" onClick={() => revoke(k.id)}>
+                      <button className="btn btn-sm btn-danger" onClick={() => revoke(k.id)} disabled={busy}>
                         {t("eab.revoke")}
                       </button>
                     )}

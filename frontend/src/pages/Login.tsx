@@ -1,10 +1,9 @@
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, setToken } from "../lib/api";
+import { api } from "../lib/api";
 import { Alert } from "../components/ui";
 
 type LoginResponse = {
-  access_token?: string;
   mfa_required?: boolean;
   challenge?: string;
 };
@@ -24,9 +23,9 @@ export default function Login() {
     setError(null);
     try {
       if (challenge) {
-        const res = await api.post<LoginResponse>("/auth/mfa/verify", { challenge, code });
-        if (!res.access_token) throw new Error("Login failed");
-        setToken(res.access_token);
+        // The server puts the session in the HttpOnly cookie, so a
+        // successful answer carries no token for the browser to read.
+        await api.post<LoginResponse>("/auth/mfa/verify", { challenge, code });
         navigate("/", { replace: true });
         return;
       }
@@ -37,8 +36,6 @@ export default function Login() {
         setCode("");
         return;
       }
-      if (!res.access_token) throw new Error("Login failed");
-      setToken(res.access_token);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");

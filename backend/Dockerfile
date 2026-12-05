@@ -1,5 +1,7 @@
 # --- build stage ---
-FROM golang:1.24-alpine AS build
+# The version must satisfy the directive of go.mod (go 1.26.0). A builder
+# that is older cannot build the module at all.
+FROM golang:1.27.4-alpine AS build
 WORKDIR /src
 RUN apk add --no-cache ca-certificates build-base
 COPY go.mod go.sum ./

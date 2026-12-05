@@ -289,6 +289,21 @@ the hybrid group. The image is built by
 The curve names of the Caddy file are in lower case, so the directive
 reads `curves x25519mlkem768 x25519`.
 
+## The connection to the authority
+
+The platform talks to step-ca over TLS and verifies it in two ways:
+
+- the certificate of the authority must chain to one of the trust files of
+  the platform (`HORMOZ_STEP_CA_TRUST_FILES`); a trust file that cannot be
+  read stops the service, because falling back to the public trust store
+  would let any publicly trusted certificate impersonate the authority;
+- `HORMOZ_STEP_CA_CA_FINGERPRINT` pins the SHA-256 fingerprint of the
+  serving certificate. The pin is checked after the chain verification, so
+  it adds an identity check without weakening the TLS verification.
+
+`HORMOZ_STEP_CA_SERVERNAME` names the certificate of the authority when it
+is reached through an alias of the internal network.
+
 ## The key of the Intermediate CA
 
 The key of the Intermediate CA is the material of the signature of the

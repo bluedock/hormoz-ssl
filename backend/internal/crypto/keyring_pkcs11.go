@@ -30,7 +30,7 @@ import (
 // mechanism that every PKCS#11 token provides. The chain mode is built on
 // top of it, so the value is encrypted with the CBC construction:
 //
-//	 C_i = E_K(P_i XOR C_(i-1))
+//	C_i = E_K(P_i XOR C_(i-1))
 //
 // The initialisation vector is random and travels with the ciphertext. The
 // envelope carries a digest of the plaintext, because the token does not

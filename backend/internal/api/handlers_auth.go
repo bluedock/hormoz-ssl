@@ -115,15 +115,35 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp)
 	s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "success", nil)
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": tok,
-		"token_type":   "Bearer",
-		"expires_at":   exp,
+	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, user.ID, user.Username, user.Email, user.Role, perms, browserClient(r)))
+}
+
+// sessionResponse builds the answer of a successful sign in.
+//
+// The dashboard authenticates with the HttpOnly cookie, so the token is not
+// put in the body of the answer for a browser: a script that runs inside the
+// dashboard could not read it. Command line clients do not send the header
+// of the dashboard, and they keep receiving the token in the body.
+func sessionResponse(tok string, exp time.Time, id int, username, email, role string, perms []string, browser bool) map[string]any {
+	out := map[string]any{
+		"expires_at": exp,
 		"user": map[string]any{
-			"id": user.ID, "username": user.Username, "email": user.Email,
-			"role": user.Role, "permissions": perms,
+			"id": id, "username": username, "email": email,
+			"role": role, "permissions": perms,
 		},
-	})
+	}
+	if !browser {
+		out["access_token"] = tok
+		out["token_type"] = "Bearer"
+	}
+	return out
+}
+
+// browserClient reports whether the caller is the dashboard. The dashboard
+// marks every request with X-Requested-With and authenticates with the
+// HttpOnly cookie.
+func browserClient(r *http.Request) bool {
+	return r.Header.Get("X-Requested-With") == "XMLHttpRequest"
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

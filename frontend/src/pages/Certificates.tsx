@@ -80,7 +80,12 @@ export default function Certificates() {
 
       <div className="card">
         <div className="toolbar">
-          <input placeholder="Search name or SAN" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            aria-label="Search certificates"
+            placeholder="Search name or SAN"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option>
             <option value="active">Active</option>

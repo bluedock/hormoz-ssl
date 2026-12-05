@@ -1,6 +1,12 @@
 # Status
 
-Last updated: 2026-11-29 (UTC)
+Last updated: 2026-12-05 (UTC)
+
+The date of this revision covers the security round that closed the findings
+of `SECURITY_AUDIT.md`. The results of the live deployment below are from the
+run of 2026-11-29 and were not re-run on the day of the revision; the checks
+of the code that changed in the security round are listed in the section
+"The round of the security hardening".
 
 ## The running deployment
 
@@ -204,3 +210,37 @@ compares two the same.
 | domains | 1: the hostname of the proxy |
 | the audit | 0 findings: no critical, no major, no minor and no info |
 | the backup | `backups/hormoz-ssl-*.tar.gz.enc`, 8.1 MB |
+
+## The round of the security hardening
+
+The round of 2026-12-05 closed the findings of `SECURITY_AUDIT.md`. What was
+checked, and how, is listed here so that the state can be reproduced.
+
+| Check | Command | Result |
+|---|---|---|
+| Build of the backend | `go build ./...` (Go 1.27.4) | passed |
+| Static analysis of the backend | `go vet ./...` | passed |
+| Tests of the backend | `go test ./...` | passed, the packages `api`, `auth`, `ca` and `mfa` carry the tests |
+| Formatting | `gofmt -l .` | no file listed |
+| Shell scripts | `shellcheck -x` on every tracked `*.sh` | 0 findings |
+| Build of the dashboard | `npm ci && npm run build` | passed, Vite 7.3.8 |
+| Dependencies of the dashboard | `npm audit --audit-level=high` | 0 vulnerabilities |
+| The scan of the Go dependencies | `govulncheck ./...` | runs in the pipeline; the machine of the round could not reach the database of the scanner (HTTP 403), so the pipeline is the authority |
+
+The tests that cover the round:
+
+- `backend/internal/api/security_test.go` - the answer of the sign-in keeps
+  the token away from the dashboard and gives it to the command line
+  clients, the metrics endpoint stays closed, the rate limit keeps a bucket
+  per API key, the credentials of the DNS are sealed.
+- `backend/internal/ca/util_test.go` - the validation of the domain names
+  refuses the illegal labels, the underscores and the misplaced wildcards.
+- `backend/internal/ca/client_test.go` - a trust file that cannot be read
+  stops the service, and the fingerprint of the authority pins the
+  certificate.
+- `backend/internal/auth/auth_test.go` - the rotation of the key of the
+  session accepts the old tokens only during the window of the rotation.
+
+The changes that a deployment must know about are in `CHANGELOG.md`; the
+rotation of the credentials that were in the history of Git is listed in
+`SECURITY_AUDIT.md` and in `docs/SECURITY.md`.

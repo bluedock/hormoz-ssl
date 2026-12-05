@@ -79,8 +79,8 @@ func main() {
 
 		// Try every mechanism the token lists.
 		for _, mech := range []struct {
-			name string
-			m    uint
+			name  string
+			m     uint
 			param []byte
 		}{
 			{"AES-CBC-PAD", pkcs11.CKM_AES_CBC_PAD, cbcPadParam(make([]byte, 16))},
@@ -104,7 +104,7 @@ func main() {
 
 // cbcParam builds the CK_CBC_ENCRYPT_PARAMS structure:
 //
-//   struct { CK_BYTE iv[16]; CK_ULONG len; }
+//	struct { CK_BYTE iv[16]; CK_ULONG len; }
 //
 // The initialisation vector comes first, the length second.
 func cbcParam(iv []byte) []byte {

@@ -137,8 +137,8 @@ sealed with the keyring before they reach the database.
 
 ## Requirements
 
-- **Go** 1.24+ (build only)
-- **Node.js** 20+ and npm (build only)
+- **Go** 1.26+ (build only; CI builds and scans with 1.27.4)
+- **Node.js** 20.19+ or 22.12+ and npm (build only)
 - **Database**: SQLite (file, default for development) or PostgreSQL 16+
 - **step-ca** 0.30+ reachable over HTTPS (default `https://step-ca:9000`)
 - **TLS termination**: Caddy (provided) or any reverse proxy

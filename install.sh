@@ -21,7 +21,7 @@ check_requirements() {
     echo -e "${YELLOW}Checking requirements...${NC}"
     
     if ! command -v go &> /dev/null; then
-        echo -e "${RED}Go is not installed. Please install Go 1.24+ from https://golang.org${NC}"
+        echo -e "${RED}Go is not installed. Please install Go 1.26+ from https://golang.org${NC}"
         exit 1
     fi
     

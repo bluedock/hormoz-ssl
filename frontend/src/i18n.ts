@@ -6,6 +6,8 @@
  * document element so the layout mirrors automatically.
  */
 
+import { useSyncExternalStore } from "react";
+
 export type Locale = "en" | "fa";
 
 export const messages: Record<Locale, Record<string, string>> = {
@@ -250,6 +252,8 @@ export const direction: Record<Locale, "ltr" | "rtl"> = {
 
 let current: Locale = "en";
 
+const listeners = new Set<() => void>();
+
 /** Translate a key. Unknown keys return the key itself. */
 export function t(key: string): string {
   return messages[current][key] ?? key;
@@ -260,9 +264,26 @@ export function setLocale(locale: Locale) {
   current = locale;
   document.documentElement.lang = locale;
   document.documentElement.dir = direction[locale];
+  for (const listener of listeners) listener();
 }
 
 /** The active locale. */
 export function locale(): Locale {
   return current;
+}
+
+/** Subscribe to the changes of the locale. */
+export function subscribeLocale(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * The active locale as a React value. A component that calls it is rendered
+ * again when the operator switches the language.
+ */
+export function useLocale(): Locale {
+  return useSyncExternalStore(subscribeLocale, locale, locale);
 }

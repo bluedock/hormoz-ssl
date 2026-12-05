@@ -221,6 +221,7 @@ func (s *Store) CreateSession(ctx context.Context, sessionID string, userID int,
 // The caller must verify the presented key against PHCString using
 // auth.VerifyAPIKey before accepting it.
 type APIKeyCandidate struct {
+	ID        int
 	UserID    int
 	Role      string
 	Scopes    []string
@@ -241,7 +242,7 @@ func (s *Store) StoreAPIKey(ctx context.Context, userID int, name, phcString, pr
 // against the presented key using auth.VerifyAPIKey.
 func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT k.user_id, r.name, k.scopes::text, k.key_hash
+		SELECT k.id, k.user_id, r.name, k.scopes::text, k.key_hash
 		FROM api_keys k JOIN users u ON u.id = k.user_id JOIN roles r ON r.id = u.role_id
 		WHERE k.prefix = $1 AND k.revoked_at IS NULL
 		  AND (k.expires_at IS NULL OR k.expires_at > now())`, prefix)
@@ -253,7 +254,7 @@ func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIK
 	for rows.Next() {
 		var c APIKeyCandidate
 		var scopesRaw []byte
-		if err := rows.Scan(&c.UserID, &c.Role, &scopesRaw, &c.PHCString); err != nil {
+		if err := rows.Scan(&c.ID, &c.UserID, &c.Role, &scopesRaw, &c.PHCString); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(scopesRaw, &c.Scopes); err != nil {

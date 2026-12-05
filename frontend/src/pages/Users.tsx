@@ -76,12 +76,18 @@ export default function Users() {
   };
 
   const revokeKey = async (id: number) => {
+    if (!window.confirm("Revoke this API key? The programs that use it stop working at once.")) {
+      return;
+    }
     setError(null);
+    setBusy(true);
     try {
       await api.del(`/api-keys/${id}`);
       keys.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "could not revoke the key");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -222,7 +228,7 @@ export default function Users() {
                   <td><StatusBadge status={k.revoked_at ? "revoked" : "active"} /></td>
                   <td>
                     {!k.revoked_at && (
-                      <button className="btn btn-sm btn-danger" onClick={() => revokeKey(k.id)}>
+                      <button className="btn btn-sm btn-danger" onClick={() => revokeKey(k.id)} disabled={busy}>
                         Revoke
                       </button>
                     )}

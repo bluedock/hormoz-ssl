@@ -56,6 +56,21 @@ All notable changes to Hormoz SSL will be documented in this file.
   fallback; `scripts/verify-backup.sh` rehearses a restore and parses a
   restored certificate. Legacy `.enc` restores need an explicit opt-in.
 
+- **CA connection:** the trust files of the authority are mandatory when
+  they are configured: a missing or broken file stops the service instead of
+  falling back to the public trust store. `HORMOZ_STEP_CA_CA_FINGERPRINT`
+  pins the serving certificate of the authority.
+- **Session token:** the answer of the sign-in carries no token to the
+  dashboard any more; the session lives in the HttpOnly cookie alone. The
+  command line clients keep receiving the token in the body.
+- **API key lifecycle:** the use of a key is recorded, so an operator can
+  see which credentials are still in use and rotate the old ones.
+- **Dashboard:** a request that comes back with 401 sends the operator back
+  to the sign-in page, a failed request is shown as an error instead of an
+  empty list, the destructive actions ask before they run, the language
+  switch works, and the fonts of the system replace the fonts of a third
+  party.
+
 ### Installer and scripts
 - `frontend/public/install.sh`: mandatory `HORMOZ_CA_FINGERPRINT` pin; input
   allowlisting; quoted heredoc for the generated renewal script (removed a root

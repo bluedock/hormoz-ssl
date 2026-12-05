@@ -6,10 +6,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -17,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,37 +44,92 @@ func (c *Client) DirectoryPath() string {
 	return "/acme/" + c.Provisioner + "/directory"
 }
 
-// New builds a client with a bounded HTTP timeout.
+// Options carries the settings of the connection to the authority.
+type Options struct {
+	// TrustFiles are PEM files with the certificate authorities that sign
+	// the serving certificate of the authority (the Intermediate CA and/or
+	// the Root CA of the platform).
+	TrustFiles []string
+	// Fingerprint is the SHA-256 fingerprint of the serving certificate of
+	// the authority, in hex, with or without colons. When it is set, the
+	// connection is refused unless the authority presents exactly that
+	// certificate, which pins the identity of the authority.
+	Fingerprint string
+	// ServerName is the name the certificate of the authority carries. It
+	// is needed when the authority is reached through an alias.
+	ServerName string
+}
+
+// TLSConfig builds the TLS configuration of the connection to the authority.
 //
-// trustFiles are PEM files with the certificate authorities that sign the CA's
-// serving certificate (the Hormoz SSL Intermediate CA and/or Root CA). When a
-// file is given the TLS connection is verified against it; otherwise the system
-// trust store is used.
-func New(directoryURL, provisioner, adminPass string, trustFiles ...string) *Client {
+// The configuration never falls back to the system trust store when trust
+// files are configured: a missing or broken trust file is an error, because
+// falling back would let any publicly trusted certificate impersonate the
+// authority.
+func TLSConfig(opts Options) (*tls.Config, error) {
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	// The CA serves a certificate for its public name; when it is reached
-	// through a container alias the SNI/verification name must be given.
-	if sn := os.Getenv("HORMOZ_STEP_CA_SERVERNAME"); sn != "" {
-		tlsCfg.ServerName = sn
+	if opts.ServerName != "" {
+		tlsCfg.ServerName = opts.ServerName
 	}
-	if len(trustFiles) > 0 {
+
+	var files []string
+	for _, f := range opts.TrustFiles {
+		if strings.TrimSpace(f) != "" {
+			files = append(files, f)
+		}
+	}
+	if len(files) > 0 {
 		pool := x509.NewCertPool()
-		loaded := 0
-		for _, f := range trustFiles {
-			if strings.TrimSpace(f) == "" {
-				continue
-			}
+		for _, f := range files {
 			pemData, err := os.ReadFile(f)
 			if err != nil {
-				continue
+				return nil, fmt.Errorf("could not read the trust file %s: %w", filepath.Base(f), err)
 			}
-			if pool.AppendCertsFromPEM(pemData) {
-				loaded++
+			if !pool.AppendCertsFromPEM(pemData) {
+				return nil, fmt.Errorf("the trust file %s holds no certificate", filepath.Base(f))
 			}
 		}
-		if loaded > 0 {
-			tlsCfg.RootCAs = pool
+		tlsCfg.RootCAs = pool
+	}
+
+	if pin := normalizeFingerprint(opts.Fingerprint); pin != "" {
+		want, err := hex.DecodeString(pin)
+		if err != nil || len(want) != sha256.Size {
+			return nil, fmt.Errorf("the fingerprint of the authority must be 32 bytes of hex")
 		}
+		// VerifyConnection runs after the normal chain verification, so the
+		// pin adds an identity check without weakening the TLS verification.
+		tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return fmt.Errorf("the authority presented no certificate")
+			}
+			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+			if subtle.ConstantTimeCompare(sum[:], want) != 1 {
+				return fmt.Errorf("the certificate of the authority does not match the pinned fingerprint")
+			}
+			return nil
+		}
+	}
+	return tlsCfg, nil
+}
+
+// normalizeFingerprint removes the separators of a fingerprint and uppercases
+// it, so the value can be given in the format of openssl.
+func normalizeFingerprint(fp string) string {
+	fp = strings.TrimSpace(fp)
+	fp = strings.ReplaceAll(fp, ":", "")
+	fp = strings.ReplaceAll(fp, " ", "")
+	return strings.ToUpper(fp)
+}
+
+// New builds a client with a bounded HTTP timeout.
+//
+// The TLS configuration is built by TLSConfig, which refuses to run when the
+// trust files of the authority cannot be loaded.
+func New(directoryURL, provisioner, adminPass string, opts Options) (*Client, error) {
+	tlsCfg, err := TLSConfig(opts)
+	if err != nil {
+		return nil, err
 	}
 	return &Client{
 		DirectoryURL: strings.TrimRight(directoryURL, "/"),
@@ -91,7 +150,7 @@ func New(directoryURL, provisioner, adminPass string, trustFiles ...string) *Cli
 				return nil
 			},
 		},
-	}
+	}, nil
 }
 
 // acmeClient builds an x/crypto/acme client bound to the directory URL.

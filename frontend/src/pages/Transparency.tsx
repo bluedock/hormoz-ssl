@@ -60,6 +60,7 @@ export default function Transparency() {
       <div className="card">
         <div className="toolbar">
           <input
+            aria-label="Search the transparency log"
             placeholder={t("transparency.search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -68,7 +69,7 @@ export default function Transparency() {
 
         {log.loading ? (
           <div className="empty"><span className="spinner" /></div>
-        ) : entries.length > 0 ? (
+        ) : log.error ? null : entries.length > 0 ? (
           <table>
             <thead>
               <tr>

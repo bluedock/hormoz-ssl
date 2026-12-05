@@ -1,6 +1,6 @@
 # A small image that probes the PKCS#11 token, used by the operational test
 # script.
-FROM golang:1.24-alpine AS build
+FROM golang:1.27.4-alpine AS build
 RUN apk add --no-cache build-base
 WORKDIR /src
 COPY go.mod go.sum ./

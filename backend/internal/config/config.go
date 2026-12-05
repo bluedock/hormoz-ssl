@@ -27,6 +27,14 @@ type Config struct {
 	StepCAName       string
 	StepCARootCAFile string
 	StepCATrustFiles []string
+	// StepCAServerName is the name the serving certificate of the authority
+	// carries. It is needed when the authority is reached through an alias.
+	StepCAServerName string
+	// StepCAFingerprint is the SHA-256 fingerprint of the serving
+	// certificate of the authority. When it is set, the platform refuses
+	// to talk to any other certificate, which pins the identity of the
+	// authority.
+	StepCAFingerprint string
 	// PublicCAPath is the certificate of the Root CA, and PublicCABundlePath
 	// is the bundle of the authority. Both are public material, and both
 	// are served to the clients that join the authority.
@@ -124,6 +132,8 @@ func Load() (*Config, error) {
 		StepCAName:                env("HORMOZ_STEP_CA_NAME", "acme"),
 		StepCARootCAFile:          env("HORMOZ_STEP_CA_ROOT_CA", ""),
 		StepCATrustFiles:          envList("HORMOZ_STEP_CA_TRUST_FILES", ""),
+		StepCAServerName:          env("HORMOZ_STEP_CA_SERVERNAME", ""),
+		StepCAFingerprint:         env("HORMOZ_STEP_CA_CA_FINGERPRINT", ""),
 		PublicCAPath:              env("HORMOZ_PUBLIC_CA_PATH", "/etc/hormoz/ca/root_ca.crt"),
 		PublicCABundlePath:        env("HORMOZ_PUBLIC_CA_BUNDLE_PATH", "/etc/hormoz/ca/bundle.pem"),
 		PublicACMEURL:             env("HORMOZ_PUBLIC_ACME_URL", "https://ca.hormoz-ssl.local:9443"),
