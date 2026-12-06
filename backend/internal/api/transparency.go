@@ -239,7 +239,3 @@ func (s *Server) transparencySize(ctx context.Context) int {
 	}
 	return len(entries)
 }
-
-var _ = strconv.Itoa
-var _ = fmt.Sprintf
-var _ = store.Certificate{}

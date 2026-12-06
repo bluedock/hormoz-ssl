@@ -275,5 +275,4 @@ func TestPasswordResetRequestWithEmail(t *testing.T) {
 	// 1. Token is generated and stored
 	// 2. Email is sent asynchronously
 	// 3. Token is never returned in production response
-	// 4. DevResetToken flag exposes token for testing
 }

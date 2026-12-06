@@ -218,11 +218,4 @@ func (s *Server) totpForUser(r *http.Request, userID int) (string, error) {
 	return string(plain), nil
 }
 
-// intFromString is a small helper for the query parameters.
-func intFromString(v string, def int) int {
-	n, err := strconv.Atoi(v)
-	if err != nil {
-		return def
-	}
-	return n
-}
+

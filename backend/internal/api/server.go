@@ -974,8 +974,7 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// ensure the sql package is referenced (used by handlers via store)
-var _ = sql.ErrNoRows
+
 
 // handleCSPReport receives CSP violation reports.
 func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {

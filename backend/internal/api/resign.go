@@ -128,9 +128,6 @@ func asn1Time(t time.Time) time.Time {
 	return t.UTC()
 }
 
-var _ = pkix.Name{}
-var _ = asn1.NullRawValue
-
 // resignIssued re-signs a certificate that the CA issued, so that it
 // carries the basic constraints and the key usage a server certificate
 // needs.

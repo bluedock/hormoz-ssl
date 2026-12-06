@@ -335,11 +335,6 @@ func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Reque
 		"status":  "ok",
 		"message": "if the user exists, a reset token has been generated",
 	}
-	if s.cfg.DevResetToken {
-		slog.Warn("HORMOZ_DEV_RESET_TOKEN is enabled: password reset tokens are exposed in API responses; never enable this in production")
-		resp["reset_token"] = token
-		resp["expires_at"] = expiresAt
-	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

@@ -106,12 +106,6 @@ type Config struct {
 	OCSPIssuerCert    string
 	OCSPIssuerKey     string
 	OCSPIssuerKeyPass string
-	OCSPNonceExpiry   time.Duration
-
-	// DevResetToken exposes password-reset tokens in the API response.
-	// It exists only for local development and must never be enabled in
-	// production: it hands a working account-takeover token to any caller.
-	DevResetToken bool
 
 	// Multi factor authentication
 	MFARequired bool
@@ -186,8 +180,6 @@ func Load() (*Config, error) {
 		OCSPIssuerCert:      env("HORMOZ_OCSP_ISSUER_CERT", ""),
 		OCSPIssuerKey:       env("HORMOZ_OCSP_ISSUER_KEY", ""),
 		OCSPIssuerKeyPass:   env("HORMOZ_OCSP_ISSUER_KEY_PASS", ""),
-		OCSPNonceExpiry:     envDuration("HORMOZ_OCSP_NONCE_EXPIRY", 4*time.Hour),
-		DevResetToken:       envBool("HORMOZ_DEV_RESET_TOKEN", false),
 		MFARequired:         envBool("HORMOZ_MFA_REQUIRED", false),
 		MFAIssuer:           env("HORMOZ_MFA_ISSUER", "Hormoz SSL"),
 		BootstrapAdminUser:  env("HORMOZ_BOOTSTRAP_ADMIN_USER", "admin"),
