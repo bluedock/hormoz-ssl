@@ -39,6 +39,13 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
+// The version of the product. The build replaces it with the tag of the
+// release, and a build from the sources keeps it.
+var version = "1.0.0"
+
+// The time of the build. The build replaces it.
+var built = "unknown"
+
 // The dashboard is embedded in the binary. The directory holds a
 // placeholder until the build of the dashboard puts the real files there,
 // so a fresh clone can be compiled and tested.
@@ -62,7 +69,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.SetPrefix("[hormoz-ssl] ")
 
-	log.Println("starting Hormoz SSL")
+	log.Printf("starting Hormoz SSL: version=%s built=%s", version, built)
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -123,6 +130,9 @@ func main() {
 	}
 
 	srv := api.New(cfg, st, au, caClient, sealer, dashboard)
+
+	// The metrics report the version of the build.
+	api.SetBuildInfo(version, built)
 
 	// The revocation services sign with the online Intermediate CA.
 	if cfg.CRLEnabled || cfg.OCSPEnabled {
