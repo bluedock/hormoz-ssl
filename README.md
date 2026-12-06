@@ -96,7 +96,6 @@ Honest status, because the UI and docs must match the code:
   challenge is created and left for manual TXT record entry.
 
 **Not implemented (do not assume otherwise)**
-- Per-API-key rate limiting (API keys share the global/per-endpoint buckets).
 - Session binding to a device fingerprint.
 - Database encryption at rest (use disk encryption and TLS to PostgreSQL).
 - Certificate Transparency *submission* to public logs (the transparency log
@@ -137,8 +136,8 @@ sealed with the keyring before they reach the database.
 
 ## Requirements
 
-- **Go** 1.26+ (build only; CI builds and scans with 1.27.4)
-- **Node.js** 20.19+ or 22.12+ and npm (build only)
+- **Go** 1.27.4 (build only; CI builds and scans with 1.27.4)
+- **Node.js** 22.12+ and npm (build only)
 - **Database**: SQLite (file, default for development) or PostgreSQL 16+
 - **step-ca** 0.30+ reachable over HTTPS (default `https://step-ca:9000`)
 - **TLS termination**: Caddy (provided) or any reverse proxy
@@ -153,8 +152,8 @@ sealed with the keyring before they reach the database.
 # Latest release
 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
-# Pin a version
-VERSION=v1.0.0 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
+# Pin a version (only v1.1.0 exists as a GitHub release)
+VERSION=v1.1.0 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Custom install directory
 INSTALL_DIR="$HOME/.local/bin" curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
@@ -661,8 +660,10 @@ Hardening checklist:
 
 ## Monitoring
 
-- `GET /metrics` — Prometheus metrics (note: currently unauthenticated; expose
-  only on the internal network or protect it at the edge).
+- `GET /metrics` — Prometheus metrics. The endpoint is gated: it answers only
+  private-network peers (loopback or RFC 1918), optionally gated by
+  `HORMOZ_METRICS_TOKEN`. Expose it only on the internal network or protect
+  it at the edge.
 - `GET /api/health`, `/api/health/live`, `/api/health/ready`.
 - Prometheus and Grafana are provisioned from `monitoring/`. Grafana is on
   `3001` by default; change the admin password and restrict access.
@@ -743,8 +744,14 @@ docs/                  architecture, API, security, operations
 ## Known limitations
 
 - **step-ca dependency:** signing is delegated to step-ca; it is not embedded.
-- **No per-API-key rate limiting:** keys share global/per-endpoint buckets.
-- **`/metrics` is unauthenticated:** restrict it at the network/edge layer.
+- **OCSP needs issuer material:** without `HORMOZ_OCSP_ISSUER_*` it is disabled.
+- **PKCS#11 needs CGO** and a working token; the default build stubs it.
+- **No database encryption at rest:** use disk encryption and TLS to PostgreSQL.
+- **Transparency log is internal**, not a public CT log.
+- **Grafana default credentials** must be changed before exposure.
+- **Git history:** earlier releases committed a TOTP seed and an EAB credential.
+  Those files are removed from the working tree, but the values remain in
+  history — **rotate them** and, if the repo is shared, purge history.
 - **OCSP needs issuer material:** without `HORMOZ_OCSP_ISSUER_*` it is disabled.
 - **PKCS#11 needs CGO** and a working token; the default build stubs it.
 - **No database encryption at rest:** use disk encryption and TLS to PostgreSQL.
