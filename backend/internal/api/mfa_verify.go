@@ -42,6 +42,29 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
+		return
+	}
+	// The password step checked the state of the account, but the account
+	// may have been disabled or locked in between. A locked account must
+	// not be able to finish the login with the second factor.
+	if u.Status != "active" {
+		s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "status"})
+		writeError(w, http.StatusForbidden, "account_disabled", "the account is not active")
+		return
+	}
+	if u.LockedUntil != nil && u.LockedUntil.After(time.Now()) {
+		s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "locked"})
+		writeError(w, http.StatusForbidden, "account_locked", "the account is locked")
+		return
+	}
+	if !u.MFAEnabled {
+		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
+		return
+	}
+
 	secret, err := s.totpForUser(r, challenge.UserID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
@@ -62,23 +85,15 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 			s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "challenge_invalidated": true})
 		}
 
-		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
-		return
-	}
+		// A wrong code is a failed attempt of the login, so the account
+		// is locked when the limit is reached. Without this the second
+		// factor could be guessed without a limit.
+		if failErr := s.store.RecordLoginFailure(r.Context(), challenge.UserID,
+			s.cfg.MaxLoginTries, s.cfg.LockoutWindow); failErr != nil {
+			slog.Warn("failed to record the login failure", "error", failErr)
+		}
 
-	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
-		return
-	}
-	// The password step checked status; re-check it here because an admin
-	// may have disabled or locked the account in between.
-	if u.Status != "active" || (u.LockedUntil != nil && u.LockedUntil.After(time.Now())) {
-		writeError(w, http.StatusForbidden, "account_disabled", "the account is not active")
-		return
-	}
-	if !u.MFAEnabled {
-		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
 		return
 	}
 

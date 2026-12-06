@@ -546,15 +546,6 @@ func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sess
 	return tx.Commit()
 }
 
-// ReleaseMFAChallenge undoes a claim when code verification failed, so a
-// mistyped code does not burn the user's challenge.
-func (s *Store) ReleaseMFAChallenge(ctx context.Context, tokenHash string) error {
-	_, err := s.DB.ExecContext(ctx, `
-		UPDATE mfa_challenges SET used_at = NULL
-		WHERE token_hash = $1`, tokenHash)
-	return err
-}
-
 // ConsumeMFAChallenge marks a token as used.
 func (s *Store) ConsumeMFAChallenge(ctx context.Context, tokenHash string) error {
 	_, err := s.DB.ExecContext(ctx, `

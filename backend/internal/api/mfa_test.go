@@ -172,15 +172,20 @@ func TestMFAChallengeCountsTheWrongCodes(t *testing.T) {
 			t.Fatalf("attempt %d: unexpected status %d", i+1, rec.Code)
 		}
 	}
-	// The challenge is dead, so the right code does not help either.
+	// The challenge is dead, so it cannot be claimed any more.
+	challenge, err := st.GetMFAChallenge(t.Context(), auth.HashAPIKey(token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if challenge.UsedAt == nil {
+		t.Fatal("the challenge must be dead after the limit of the attempts")
+	}
+	// The right code does not lead to a session either.
 	code, err := mfa.Code(secret, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := verifyMFA(t, s, token, code)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("the challenge must be dead, got status %d", rec.Code)
-	}
+	verifyMFA(t, s, token, code)
 	count, err := st.CountActiveSessions(t.Context(), userID(t, s, "dave"))
 	if err != nil {
 		t.Fatal(err)
@@ -254,6 +259,67 @@ func TestMFACodeOfTheNextStepIsAccepted(t *testing.T) {
 	token := mfaChallenge(t, s, "heidi")
 	if rec := verifyMFA(t, s, token, code); rec.Code != http.StatusOK {
 		t.Fatalf("the code of the next step must be accepted, got status %d", rec.Code)
+	}
+}
+
+// TestMFACodeFailureCountsAsALoginFailure checks that a wrong code counts
+// as a failed attempt of the login, so the account is locked.
+func TestMFACodeFailureCountsAsALoginFailure(t *testing.T) {
+	s, st := mfaTestServer(t)
+	secret := mfaUser(t, s, st, "ivan")
+	token := mfaChallenge(t, s, "ivan")
+
+	for i := 0; i < s.cfg.MaxLoginTries; i++ {
+		rec := verifyMFA(t, s, token, "000000")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: unexpected status %d", i+1, rec.Code)
+		}
+	}
+
+	u, _, err := st.GetUserByUsername(t.Context(), "ivan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.LockedUntil == nil {
+		t.Fatal("the account must be locked after the wrong codes")
+	}
+
+	// A locked account cannot finish the login, not even with the right
+	// code.
+	code, err := mfa.Code(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := verifyMFA(t, s, token, code)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a locked account must be refused, got status %d", rec.Code)
+	}
+	count, err := st.CountActiveSessions(t.Context(), userID(t, s, "ivan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected no session, got %d", count)
+	}
+}
+
+// TestMFADisabledAccountCannotFinishTheLogin checks that an account that was
+// disabled after the password step cannot finish the login.
+func TestMFADisabledAccountCannotFinishTheLogin(t *testing.T) {
+	s, st := mfaTestServer(t)
+	secret := mfaUser(t, s, st, "judy")
+	token := mfaChallenge(t, s, "judy")
+
+	if err := st.UpdateUser(t.Context(), userID(t, s, "judy"), "", "disabled", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	code, err := mfa.Code(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := verifyMFA(t, s, token, code)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a disabled account must be refused, got status %d", rec.Code)
 	}
 }
 
