@@ -52,6 +52,11 @@ jobs:
       - name: Vet
         run: go vet ./...
         working-directory: backend
+      - name: Migrations are unchanged
+        # A migration that was already applied may not change. The schema of a
+        # running database follows the files that are on the disk.
+        run: ../scripts/check-migrations.sh
+        working-directory: backend
       - name: Build
         run: go build ./...
         working-directory: backend

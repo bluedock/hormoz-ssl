@@ -130,10 +130,7 @@ func (s *Store) Migrate() error {
 	}
 	sort.Strings(names)
 
-	placeholder := "?"
-	if s.driver != sqliteDriver {
-		placeholder = "$1"
-	}
+	placeholder := s.placeholder()
 	for _, name := range names {
 		if applied[name] {
 			continue
@@ -159,6 +156,14 @@ func (s *Store) Migrate() error {
 		}
 	}
 	return nil
+}
+
+// placeholder returns the parameter marker of the driver.
+func (s *Store) placeholder() string {
+	if s.driver == sqliteDriver {
+		return "?"
+	}
+	return "$1"
 }
 
 // migrationSQL adapts a migration to the dialect of the driver. SQLite only
