@@ -118,7 +118,7 @@ func TestUpgradeFromOriginalMigrations(t *testing.T) {
 			if err := s.StoreMFAChallenge(ctx, u.ID, "hash-upgrade", time.Now().UTC().Add(time.Minute)); err != nil {
 				t.Fatalf("store challenge: %v", err)
 			}
-			claimed, err := s.ClaimMFAChallenge(ctx, "hash-upgrade")
+			claimed, err := s.ClaimMFAChallengeOnly(ctx, "hash-upgrade")
 			if err != nil {
 				t.Fatalf("claim challenge: %v", err)
 			}

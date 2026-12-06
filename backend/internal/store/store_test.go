@@ -340,14 +340,14 @@ func TestMFAChallengeIsSingleUse(t *testing.T) {
 		if err := s.StoreMFAChallenge(ctx, u.ID, "hash1", time.Now().UTC().Add(time.Minute)); err != nil {
 			t.Fatalf("store challenge: %v", err)
 		}
-		claimed, err := s.ClaimMFAChallenge(ctx, "hash1")
+		claimed, err := s.ClaimMFAChallengeOnly(ctx, "hash1")
 		if err != nil {
 			t.Fatalf("claim challenge: %v", err)
 		}
 		if claimed != u.ID {
 			t.Fatalf("unexpected user id %d", claimed)
 		}
-		if _, err := s.ClaimMFAChallenge(ctx, "hash1"); err == nil {
+		if _, err := s.ClaimMFAChallengeOnly(ctx, "hash1"); err == nil {
 			t.Fatal("a used challenge must not be claimed twice")
 		}
 	})
@@ -363,7 +363,7 @@ func TestExpiredChallengeIsNotClaimable(t *testing.T) {
 		if err := s.StoreMFAChallenge(ctx, u.ID, "hash3", time.Now().UTC().Add(-time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.ClaimMFAChallenge(ctx, "hash3"); err == nil {
+		if _, err := s.ClaimMFAChallengeOnly(ctx, "hash3"); err == nil {
 			t.Fatal("an expired challenge must not be claimed")
 		}
 	})

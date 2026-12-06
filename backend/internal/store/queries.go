@@ -436,46 +436,50 @@ func (s *Store) GetMFAChallenge(ctx context.Context, tokenHash string) (*MFAChal
 	return &t, nil
 }
 
-// ClaimMFAChallenge atomically marks an unused, unexpired challenge as used
-// and returns its user ID. Only one concurrent caller can win the claim.
-func (s *Store) ClaimMFAChallenge(ctx context.Context, tokenHash string) (int, error) {
-	var userID int
-	err := s.DB.QueryRowContext(ctx, `
-		UPDATE mfa_challenges SET used_at = now()
-		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-		RETURNING user_id`, tokenHash).Scan(&userID)
-	return userID, err
-}
-
-// RecordMFAFailure counts a failed attempt of a challenge. The counter and
-// the death of the challenge happen in the same statement, so a flood of
-// requests cannot slip past the limit.
+// RecordMFAFailure increments the failure counter for a challenge.
+// Returns the user ID, whether the challenge is now invalidated (max attempts reached),
+// and an error. The challenge is NOT marked as used here; that happens after
+// verification fails (see InvalidateMFAChallengeIfMaxed) or on success (ClaimMFAChallengeForSession).
+// If the challenge is not found (already used, expired, or maxed out), returns (0, false, nil)
+// instead of an error, since this is a valid state for the caller to handle.
 func (s *Store) RecordMFAFailure(ctx context.Context, tokenHash string) (int, bool, error) {
 	var userID int
 	var failedAttempts, maxFailedAttempts int
 	err := s.DB.QueryRowContext(ctx, `
 		UPDATE mfa_challenges
 		SET failed_attempts = failed_attempts + 1,
-		    last_failed_at = now(),
-		    used_at = CASE WHEN failed_attempts + 1 >= max_failed_attempts THEN now() ELSE used_at END
+		    last_failed_at = now()
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
 		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id, failed_attempts, max_failed_attempts`,
 		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// Challenge not found (used, expired, or max attempts reached).
+			// This is a valid state, not an error.
+			return 0, false, nil
+		}
 		return 0, false, err
 	}
 	return userID, failedAttempts >= maxFailedAttempts, nil
 }
 
-// RecordMFASuccess records a successful MFA verification and updates
-// the last used step to prevent replay.
-func (s *Store) RecordMFASuccess(ctx context.Context, tokenHash string, step int64) error {
-	_, err := s.DB.ExecContext(ctx, `
+// InvalidateMFAChallengeIfMaxed marks the challenge as used if max failed attempts reached.
+// Called after a wrong code verification.
+func (s *Store) InvalidateMFAChallengeIfMaxed(ctx context.Context, tokenHash string) (bool, error) {
+	result, err := s.DB.ExecContext(ctx, `
 		UPDATE mfa_challenges
-		SET used_at = now(), last_used_step = $1
-		WHERE token_hash = $2 AND used_at IS NULL`, step, tokenHash)
-	return err
+		SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL
+		  AND failed_attempts >= max_failed_attempts`, tokenHash)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
 }
 
 // ClaimTOTPStep stores the time step of the code that was used and refuses
@@ -514,6 +518,7 @@ func (s *Store) GetTOTPLastStep(ctx context.Context, userID int) (int64, error) 
 // ClaimMFAChallengeForSession claims the challenge of the second factor and
 // creates the session in the same transaction. Only one caller can win the
 // claim, so a code leads to exactly one session.
+// Re-checks lock status inside the transaction.
 func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sessionID string, userID int, ip, ua string, expiresAt time.Time) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -533,6 +538,20 @@ func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sess
 	if claimed != userID {
 		return ErrNotFound
 	}
+	// Re-check user status and lock inside the transaction
+	var status string
+	var lockedUntil *time.Time
+	err = tx.QueryRowContext(ctx, `
+		SELECT status, locked_until FROM users WHERE id = $1`, userID).Scan(&status, &lockedUntil)
+	if err != nil {
+		return err
+	}
+	if status != "active" {
+		return ErrNotFound
+	}
+	if lockedUntil != nil && lockedUntil.After(time.Now()) {
+		return ErrNotFound
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE sessions SET revoked_at = now()
 		WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
@@ -546,20 +565,25 @@ func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sess
 	return tx.Commit()
 }
 
-// ConsumeMFAChallenge marks a token as used.
-func (s *Store) ConsumeMFAChallenge(ctx context.Context, tokenHash string) error {
-	_, err := s.DB.ExecContext(ctx, `
-		UPDATE mfa_challenges SET used_at = now()
-		WHERE token_hash = $1 AND used_at IS NULL`, tokenHash)
-	return err
-}
-
 // CleanupExpiredMFAChallenges deletes expired and used tokens.
 func (s *Store) CleanupExpiredMFAChallenges(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `
 		DELETE FROM mfa_challenges
 		WHERE used_at IS NOT NULL OR expires_at < now()`)
 	return err
+}
+
+// ClaimMFAChallengeOnly atomically marks an unused, unexpired challenge as used
+// and returns its user ID. Only one concurrent caller can win the claim.
+// This is a simpler version without session creation, used for tests and enrollment flows.
+func (s *Store) ClaimMFAChallengeOnly(ctx context.Context, tokenHash string) (int, error) {
+	var userID int
+	err := s.DB.QueryRowContext(ctx, `
+		UPDATE mfa_challenges SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
+		RETURNING user_id`, tokenHash).Scan(&userID)
+	return userID, err
 }
 
 // ---- MFA enrollment tokens ----

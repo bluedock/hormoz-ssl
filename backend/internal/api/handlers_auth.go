@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/hormoz-ssl/backend/internal/auth"
-	"github.com/hormoz-ssl/backend/internal/store"
 )
 
 type loginRequest struct {
@@ -30,38 +28,49 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// First, check if user exists (for lockout check). We do this before
+	// password verification to avoid timing differences, but we still
+	// run a dummy verification for unknown users to prevent enumeration.
 	user, hash, err := s.store.GetUserByUsername(r.Context(), req.Username)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// Uniform error to avoid user enumeration.
-			writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "internal_error", "login failed")
-		return
-	}
-	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
-		s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "locked"})
-		s.notifySecurityEvent(r, "auth.lockout", "a login was attempted against a locked account")
-		writeError(w, http.StatusTooManyRequests, "account_locked", "account is temporarily locked")
-		return
-	}
-	if user.Status != "active" {
-		s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "status"})
-		writeError(w, http.StatusForbidden, "account_disabled", "account is not active")
-		return
+	userExists := err == nil
+	if !userExists {
+		// Run dummy verification with same Argon2 cost to prevent timing attacks
+		auth.DummyVerify(req.Password)
 	}
 
+	// If user exists, check lockout BEFORE password verification
+	if userExists {
+		if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
+			s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "locked", "username": req.Username})
+			s.notifySecurityEvent(r, "auth.lockout", "a login was attempted against a locked account")
+			writeError(w, http.StatusTooManyRequests, "account_locked", "account is temporarily locked")
+			return
+		}
+		if user.Status != "active" {
+			s.auditEvent(r, nil, "auth.login", "user", "", "denied", map[string]any{"reason": "status", "username": req.Username})
+			writeError(w, http.StatusForbidden, "account_disabled", "account is not active")
+			return
+		}
+	}
+
+	// Verify password (dummy or real)
 	ok, err := auth.VerifyPassword(req.Password, hash)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "password verification failed")
 		return
 	}
 	if !ok {
-		_ = s.store.RecordLoginFailure(r.Context(), user.ID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
-		s.auditEvent(r, nil, "auth.login", "user", "", "failure", map[string]any{"reason": "bad_password"})
+		if userExists {
+			_ = s.store.RecordLoginFailure(r.Context(), user.ID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
+			s.auditEvent(r, nil, "auth.login", "user", "", "failure", map[string]any{"reason": "bad_password", "username": req.Username})
+		}
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
+	}
+
+	// Password correct - clear any remaining lockout
+	if userExists && (user.LockedUntil != nil || user.FailedLogins > 0) {
+		_ = s.store.RecordLoginSuccess(r.Context(), user.ID)
 	}
 	// When the account has a second factor, the password check only proves
 	// the first step. A short-lived challenge is issued and the session token

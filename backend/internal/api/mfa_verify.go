@@ -9,11 +9,6 @@ import (
 	"github.com/hormoz-ssl/backend/internal/mfa"
 )
 
-// authRandomToken returns a URL-safe random string.
-func authRandomToken(n int) (string, error) {
-	return auth.RandomToken(n)
-}
-
 // handleMFAVerify completes a login that needs a second factor.
 //
 // The first step returns {"mfa_required": true, "challenge": "<token>"}. The
@@ -71,6 +66,13 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Spend one attempt atomically BEFORE verifying the code.
+	// This closes the parallel-guess race.
+	_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
+	if failErr != nil {
+		slog.Warn("failed to record the MFA failure", "error", failErr)
+	}
+
 	// The code is checked against the secret of the user. A wrong code
 	// counts as an attempt of the challenge and kills it when the limit is
 	// reached.
@@ -78,11 +80,13 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
 
-		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
-		if failErr != nil {
-			slog.Warn("failed to record the MFA failure", "error", failErr)
-		} else if invalidate {
-			s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "challenge_invalidated": true})
+		// If max attempts reached, invalidate the challenge now.
+		if invalidate {
+			if invalidated, invErr := s.store.InvalidateMFAChallengeIfMaxed(r.Context(), tokenHash); invErr != nil {
+				slog.Warn("failed to invalidate the MFA challenge", "error", invErr)
+			} else if invalidated {
+				s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "challenge_invalidated": true})
+			}
 		}
 
 		// A wrong code is a failed attempt of the login, so the account
@@ -141,7 +145,7 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 // The challenge is stored in the database so it survives restarts and works
 // across multiple instances.
 func (s *Server) issueMFAChallenge(r *http.Request, userID int) string {
-	token, err := authRandomToken(24)
+	token, err := auth.RandomToken(24)
 	if err != nil {
 		return ""
 	}
@@ -157,7 +161,7 @@ func (s *Server) issueMFAChallenge(r *http.Request, userID int) string {
 // issueMFAEnrollmentToken creates a short-lived enrollment token for MFA enrollment.
 // The token is stored in the database so it survives restarts and works across instances.
 func (s *Server) issueMFAEnrollmentToken(r *http.Request, userID int) string {
-	token, err := authRandomToken(32)
+	token, err := auth.RandomToken(32)
 	if err != nil {
 		return ""
 	}

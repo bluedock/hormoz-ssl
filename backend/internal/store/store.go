@@ -46,6 +46,13 @@ func Open(dsn string) (*Store, error) {
 			}
 			dsn = dsn + sep + "_journal_mode=WAL"
 		}
+		if !strings.Contains(dsn, "_busy_timeout=") {
+			sep := "?"
+			if strings.Contains(dsn, "?") {
+				sep = "&"
+			}
+			dsn = dsn + sep + "_busy_timeout=30000"
+		}
 	}
 
 	db, err := sql.Open(driver, dsn)

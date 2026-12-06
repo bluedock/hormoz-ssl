@@ -282,7 +282,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "username and role are required")
 		return
 	}
-	hash, err := auth.HashPasswordDefault(req.Password)
+	policy := auth.PasswordPolicyFromConfig(s.cfg.MinPasswordLength, s.cfg.RequireUppercase, s.cfg.RequireLowercase, s.cfg.RequireNumbers, s.cfg.RequireSymbols, req.Username, req.Email)
+	hash, err := auth.HashPasswordFromConfig(req.Password, policy, s.cfg.ArgonMemory, s.cfg.ArgonIterations, s.cfg.ArgonParallelism)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "weak_password", err.Error())
 		return
@@ -323,7 +324,8 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	hash := ""
 	if req.Password != "" {
-		h, err := auth.HashPasswordDefault(req.Password)
+		policy := auth.PasswordPolicyFromConfig(s.cfg.MinPasswordLength, s.cfg.RequireUppercase, s.cfg.RequireLowercase, s.cfg.RequireNumbers, s.cfg.RequireSymbols, oldUser.Username, oldUser.Email)
+		h, err := auth.HashPasswordFromConfig(req.Password, policy, s.cfg.ArgonMemory, s.cfg.ArgonIterations, s.cfg.ArgonParallelism)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "weak_password", err.Error())
 			return

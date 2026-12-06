@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -211,9 +212,11 @@ func bootstrapAdmin(st *store.Store, cfg *config.Config) error {
 	if len(users) > 0 {
 		return nil
 	}
-	hash, err := auth.HashPasswordDefault(cfg.BootstrapAdminPass)
+	policy := auth.PasswordPolicyFromConfig(cfg.MinPasswordLength, cfg.RequireUppercase, cfg.RequireLowercase, cfg.RequireNumbers, cfg.RequireSymbols, cfg.BootstrapAdminUser, cfg.BootstrapAdminEmail)
+	hash, err := auth.HashPasswordFromConfig(cfg.BootstrapAdminPass, policy, cfg.ArgonMemory, cfg.ArgonIterations, cfg.ArgonParallelism)
 	if err != nil {
-		return err
+		// Bootstrap admin failure is fatal when the users table is empty.
+		return fmt.Errorf("bootstrap admin password does not meet policy: %w", err)
 	}
 	u, err := st.CreateUser(ctx, cfg.BootstrapAdminUser, cfg.BootstrapAdminEmail, hash, "admin")
 	if err != nil {

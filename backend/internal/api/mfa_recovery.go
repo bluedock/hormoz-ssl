@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,25 +10,38 @@ import (
 	"time"
 
 	"github.com/hormoz-ssl/backend/internal/auth"
+	"github.com/hormoz-ssl/backend/internal/mfa"
 )
 
 // recoveryCodeCount is the number of recovery codes that are handed out when
 // the second factor is enabled.
 const recoveryCodeCount = 10
 
-// generateRecoveryCodes returns the plain codes and their hashes. The plain
-// codes are shown to the user once, only the hashes are stored.
-func generateRecoveryCodes() (plain []string, hashes []string, err error) {
+// generateRecoveryCodes returns the plain codes (groups of 5 base32 chars, 4 groups = 100 bits)
+// and their HMAC-SHA256 hashes keyed by the keyring secret.
+func (s *Server) generateRecoveryCodes() (plain []string, err error) {
+	const groupsPerCode = 4
+	const charsPerGroup = 5
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
 	for i := 0; i < recoveryCodeCount; i++ {
-		buf := make([]byte, 5)
+		buf := make([]byte, groupsPerCode*charsPerGroup)
 		if _, err := rand.Read(buf); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		code := hex.EncodeToString(buf)
+		var code string
+		for j := 0; j < groupsPerCode; j++ {
+			if j > 0 {
+				code += "-"
+			}
+			for k := 0; k < charsPerGroup; k++ {
+				idx := int(buf[j*charsPerGroup+k]) % len(alphabet)
+				code += string(alphabet[idx])
+			}
+		}
 		plain = append(plain, code)
-		hashes = append(hashes, auth.HashAPIKey(code))
 	}
-	return plain, hashes, nil
+	return plain, nil
 }
 
 // handleMFARecovery completes a login with a recovery code. The code is the
@@ -55,6 +67,13 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Spend one attempt atomically BEFORE verifying the recovery code.
+	// This closes the parallel-guess race.
+	_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
+	if failErr != nil {
+		slog.Warn("failed to record the MFA failure", "error", failErr)
+	}
+
 	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
@@ -72,7 +91,7 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code := strings.TrimSpace(req.Code)
-	claimed, err := s.store.ClaimMFARecoveryCode(r.Context(), u.ID, auth.HashAPIKey(code))
+	claimed, err := s.store.ClaimMFARecoveryCode(r.Context(), u.ID, code, s.cfg.KeyringSecret)
 	if err != nil {
 		slog.Warn("failed to claim the recovery code", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not check the recovery code")
@@ -80,6 +99,14 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 	}
 	if !claimed {
 		s.auditEvent(r, nil, "auth.mfa_recovery", "user", "", "failure", nil)
+		// If max attempts reached, invalidate the challenge now.
+		if invalidate {
+			if invalidated, invErr := s.store.InvalidateMFAChallengeIfMaxed(r.Context(), tokenHash); invErr != nil {
+				slog.Warn("failed to invalidate the MFA challenge", "error", invErr)
+			} else if invalidated {
+				s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "challenge_invalidated": true})
+			}
+		}
 		if failErr := s.store.RecordLoginFailure(r.Context(), u.ID,
 			s.cfg.MaxLoginTries, s.cfg.LockoutWindow); failErr != nil {
 			slog.Warn("failed to record the login failure", "error", failErr)
@@ -148,14 +175,78 @@ func (s *Server) handleMFAReset(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleMFARecoveryCodesRegenerate generates a new set of recovery codes for
+// the authenticated user, invalidating the old ones. Requires password + current TOTP.
+func (s *Server) handleMFARecoveryCodesRegenerate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	if req.Password == "" || req.Code == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "password and current TOTP code are required")
+		return
+	}
+
+	p := s.principal(r)
+	u, hash, err := s.store.GetUserByIDWithHash(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
+		return
+	}
+	if !u.MFAEnabled {
+		writeError(w, http.StatusBadRequest, "mfa_not_enabled", "the second factor is not enabled")
+		return
+	}
+
+	ok, _ := auth.VerifyPassword(req.Password, hash)
+	if !ok {
+		s.auditEvent(r, p, "user.mfa_recovery_regenerate", "user", "", "failure", map[string]any{"reason": "bad_password"})
+		_ = s.store.RecordLoginFailure(r.Context(), u.ID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
+		return
+	}
+
+	secret, err := s.totpForUser(r, u.ID)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "mfa_not_enabled", "the second factor is not enabled")
+		return
+	}
+	if err := mfa.Verify(mfa.Secret(secret), req.Code, time.Now()); err != nil {
+		s.auditEvent(r, p, "user.mfa_recovery_regenerate", "user", "", "failure", map[string]any{"reason": "bad_code"})
+		_ = s.store.RecordLoginFailure(r.Context(), u.ID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
+		return
+	}
+
+	codes, err := s.generateRecoveryCodes()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not generate recovery codes")
+		return
+	}
+	if err := s.store.StoreMFARecoveryCodes(r.Context(), u.ID, codes, s.cfg.KeyringSecret); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the recovery codes")
+		return
+	}
+
+	s.auditEvent(r, p, "user.mfa_recovery_regenerate", "user", "", "success", map[string]any{"codes_generated": len(codes)})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"recovery_codes": codes,
+		"message":        "Old recovery codes have been invalidated. Save these new codes now; they are not shown again.",
+	})
+}
+
 // issueRecoveryCodes hands out a new set of recovery codes for a user and
-// stores their hashes.
+// stores their HMAC hashes.
 func (s *Server) issueRecoveryCodes(ctx context.Context, userID int) ([]string, error) {
-	plain, hashes, err := generateRecoveryCodes()
+	plain, err := s.generateRecoveryCodes()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.StoreMFARecoveryCodes(ctx, userID, hashes); err != nil {
+	if err := s.store.StoreMFARecoveryCodes(ctx, userID, plain, s.cfg.KeyringSecret); err != nil {
 		return nil, err
 	}
 	return plain, nil

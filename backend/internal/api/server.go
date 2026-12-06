@@ -102,6 +102,8 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 		frontendFS: frontendFS,
 		notifyAt:   make(map[string]time.Time),
 	}
+	// Start the rate limiter janitor
+	s.limiter.StartJanitor()
 	s.acmeProxy = newACMEProxy(cfg.StepCAServer, cfg.PublicACMEURL, ca.Options{
 		TrustFiles:  cfg.StepCATrustFiles,
 		Fingerprint: cfg.StepCAFingerprint,
@@ -178,7 +180,7 @@ func (s *Server) Handler() http.Handler {
 		s.serveIndex(w, r)
 	})
 
-	return s.recoverer(s.requestIDMiddleware(s.requestLogger(s.securityHeaders(s.cors(s.limiter.Middleware(handler))))))
+	return s.recoverer(s.requestIDMiddleware(s.requestLogger(s.securityHeaders(s.cors(s.rateLimitMiddleware(handler))))))
 }
 
 // serveIndex answers with the page of the entry of the dashboard.
@@ -251,6 +253,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/auth/password/reset/confirm", s.handlePasswordResetConfirm)
 	s.mux.HandleFunc("/api/v1/auth/mfa/verify", s.handleMFAVerify)
 	s.mux.HandleFunc("/api/v1/auth/mfa/recovery", s.handleMFARecovery)
+	s.mux.HandleFunc("/api/v1/auth/mfa/recovery-codes/regenerate", s.auth("", s.handleMFARecoveryCodesRegenerate))
 	s.mux.HandleFunc("/api/v1/auth/mfa/enroll/token", s.handleMFAEnrollWithToken)
 	s.mux.HandleFunc("/api/v1/auth/mfa/confirm/token", s.handleMFAConfirmWithToken)
 	s.mux.HandleFunc("/api/v1/auth/mfa", s.auth("", s.handleMFASetup))
@@ -683,6 +686,78 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// clientIP returns the client's IP address, respecting trusted proxies.
+// If the direct peer is in the trusted proxy list, the right-most untrusted
+// X-Forwarded-For entry is used. Otherwise, the direct peer's IP is returned.
+func (s *Server) clientIP(r *http.Request) string {
+	if len(s.cfg.TrustedProxy) == 0 {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			return r.RemoteAddr
+		}
+		return host
+	}
+
+	// Check if the direct peer is a trusted proxy
+	directIP, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	direct := net.ParseIP(directIP)
+	if direct == nil {
+		return directIP
+	}
+
+	trusted := false
+	for _, cidr := range s.cfg.TrustedProxy {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			slog.Warn("invalid trusted proxy CIDR", "cidr", cidr, "error", err)
+			continue
+		}
+		if network.Contains(direct) {
+			trusted = true
+			break
+		}
+	}
+
+	if !trusted {
+		return directIP
+	}
+
+	// Peer is trusted; extract client IP from X-Forwarded-For
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff == "" {
+		return directIP
+	}
+	parts := strings.Split(xff, ",")
+	// The right-most untrusted entry is the original client
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip := strings.TrimSpace(parts[i])
+		parsed := net.ParseIP(ip)
+		if parsed == nil {
+			continue
+		}
+		isTrusted := false
+		for _, cidr := range s.cfg.TrustedProxy {
+			_, network, err := net.ParseCIDR(cidr)
+			if err != nil {
+				continue
+			}
+			if network.Contains(parsed) {
+				isTrusted = true
+				break
+			}
+		}
+		if !isTrusted {
+			return ip
+		}
+	}
+	// All entries in X-Forwarded-For are trusted; fall back to direct peer
+	return directIP
+}
+
+// clientIPLegacy is kept for backward compatibility in non-Server contexts.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -758,15 +833,10 @@ type rateLimiter struct {
 	globalBurst    int
 	endpointLimits map[string]endpointLimit
 	visitors       map[string]*visitor
-	apiKeyLimits   map[string]apiKeyLimit
+	done           chan struct{}
 }
 
 type endpointLimit struct {
-	rps   float64
-	burst int
-}
-
-type apiKeyLimit struct {
 	rps   float64
 	burst int
 }
@@ -776,35 +846,66 @@ type visitor struct {
 	last           time.Time
 	endpointTokens map[string]float64
 	endpointLast   map[string]time.Time
-	apiKeyTokens   float64
-	apiKeyLast     time.Time
 }
 
 func newRateLimiter(globalRPS float64, globalBurst int) *rateLimiter {
-	return &rateLimiter{
+	rl := &rateLimiter{
 		globalLimit: globalRPS,
 		globalBurst: globalBurst,
 		endpointLimits: map[string]endpointLimit{
-			"/api/v1/auth/login":                  {rps: 5, burst: 10},
-			"/api/v1/auth/mfa/verify":             {rps: 10, burst: 20},
-			"/api/v1/auth/password/reset/request": {rps: 1, burst: 3},
-			"/api/v1/auth/password/reset/confirm": {rps: 1, burst: 3},
-			"/api/v1/auth/password":               {rps: 3, burst: 5},
-			"/api/v1/users":                       {rps: 20, burst: 50},
-			"/api/v1/api-keys":                    {rps: 10, burst: 20},
-			"/api/v1/certificates":                {rps: 30, burst: 60},
-			"/api/v1/domains":                     {rps: 20, burst: 40},
-			"/api/v1/acme/accounts":               {rps: 10, burst: 20},
-			"/api/v1/acme/directory":              {rps: 50, burst: 100},
-		},
-		apiKeyLimits: map[string]apiKeyLimit{
-			"default": {rps: 100, burst: 200},
+			"/api/v1/auth/login":                         {rps: 5, burst: 10},
+			"/api/v1/auth/mfa/verify":                    {rps: 10, burst: 20},
+			"/api/v1/auth/mfa/recovery":                  {rps: 10, burst: 20},
+			"/api/v1/auth/mfa/recovery-codes/regenerate": {rps: 1, burst: 3},
+			"/api/v1/auth/password/reset/request":        {rps: 1, burst: 3},
+			"/api/v1/auth/password/reset/confirm":        {rps: 1, burst: 3},
+			"/api/v1/auth/password":                      {rps: 3, burst: 5},
+			"/api/v1/users":                              {rps: 20, burst: 50},
+			"/api/v1/api-keys":                           {rps: 10, burst: 20},
+			"/api/v1/certificates":                       {rps: 30, burst: 60},
+			"/api/v1/domains":                            {rps: 20, burst: 40},
+			"/api/v1/acme/accounts":                      {rps: 10, burst: 20},
+			"/api/v1/acme/directory":                     {rps: 50, burst: 100},
 		},
 		visitors: make(map[string]*visitor),
+		done:     make(chan struct{}),
+	}
+	return rl
+}
+
+// StartJanitor runs a background goroutine that periodically removes stale
+// visitor entries to bound memory usage.
+func (rl *rateLimiter) StartJanitor() {
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-rl.done:
+				return
+			case <-time.After(5 * time.Minute):
+				rl.cleanupStaleVisitors()
+			}
+		}
+	}()
+}
+
+func (rl *rateLimiter) cleanupStaleVisitors() {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	now := time.Now()
+	for k, v := range rl.visitors {
+		if now.Sub(v.last) > 15*time.Minute {
+			delete(rl.visitors, k)
+		}
 	}
 }
 
-func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
+func (rl *rateLimiter) Stop() {
+	close(rl.done)
+}
+
+func (rl *rateLimiter) allow(key, path string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	now := time.Now()
@@ -818,17 +919,6 @@ func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
 			endpointLast:   make(map[string]time.Time),
 		}
 		rl.visitors[key] = v
-		// Cleanup old visitors
-		if len(rl.visitors) > 50000 {
-			for k, vv := range rl.visitors {
-				if now.Sub(vv.last) > 15*time.Minute {
-					delete(rl.visitors, k)
-				}
-			}
-		}
-		// No early return: a new visitor must go through the same
-		// accounting as every other request. The old short circuit gave
-		// a free request to any client that rotated its limiter key.
 	}
 
 	// Global limit
@@ -864,38 +954,19 @@ func (rl *rateLimiter) allow(key, path string, isAPIKey bool) bool {
 		v.endpointTokens[path] = etokens - 1
 	}
 
-	// API keys carry their own bucket, independent of the source IP. A
-	// caller that rotates addresses still shares the same limit because
-	// the visitor key is derived from the key hash in Middleware.
-	if isAPIKey {
-		limit := rl.apiKeyLimits["default"]
-		v.apiKeyTokens += now.Sub(v.apiKeyLast).Seconds() * limit.rps
-		if v.apiKeyTokens > float64(limit.burst) {
-			v.apiKeyTokens = float64(limit.burst)
-		}
-		v.apiKeyLast = now
-		if v.apiKeyTokens < 1 {
-			return false
-		}
-		v.apiKeyTokens--
-	}
-
 	return true
 }
 
-func (rl *rateLimiter) Middleware(next http.Handler) http.Handler {
+// rateLimitMiddleware returns a middleware that applies rate limiting.
+// API key rate limiting is only applied AFTER the key is verified by the
+// authentication handler. Unverified API keys in the Authorization header
+// are treated as regular clients (IP-based limiting).
+func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := clientIP(r)
-		isAPIKey := false
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-			if strings.HasPrefix(tok, "hsk_") {
-				isAPIKey = true
-				// Use key hash as rate limit key for API keys
-				key = "apikey:" + auth.HashAPIKey(tok)[:16]
-			}
-		}
-		if !rl.allow(key, r.URL.Path, isAPIKey) {
+		key := s.clientIP(r)
+		// API key rate limiting is handled by the auth middleware after verification.
+		// Here we only apply IP-based limits.
+		if !s.limiter.allow(key, r.URL.Path) {
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 			return
 		}

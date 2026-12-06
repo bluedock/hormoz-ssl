@@ -78,12 +78,16 @@ type Config struct {
 	MaxSessionsPerUser int
 
 	// Password policy
-	MinPasswordLength   int
-	RequireUppercase    bool
-	RequireLowercase    bool
-	RequireNumbers      bool
-	RequireSymbols      bool
-	CheckPwnedPasswords bool
+	MinPasswordLength int
+	RequireUppercase  bool
+	RequireLowercase  bool
+	RequireNumbers    bool
+	RequireSymbols    bool
+
+	// Argon2id parameters (env override, floors enforced in Validate)
+	ArgonMemory      int
+	ArgonIterations  int
+	ArgonParallelism int
 
 	// Certificate policy
 	DefaultCertDuration time.Duration
@@ -159,12 +163,16 @@ func Load() (*Config, error) {
 		MaxSessionsPerUser:        envInt("HORMOZ_MAX_SESSIONS_PER_USER", 10),
 
 		// Password policy defaults
-		MinPasswordLength:   envInt("HORMOZ_MIN_PASSWORD_LENGTH", 14),
-		RequireUppercase:    envBool("HORMOZ_REQUIRE_UPPERCASE", true),
-		RequireLowercase:    envBool("HORMOZ_REQUIRE_LOWERCASE", true),
-		RequireNumbers:      envBool("HORMOZ_REQUIRE_NUMBERS", true),
-		RequireSymbols:      envBool("HORMOZ_REQUIRE_SYMBOLS", true),
-		CheckPwnedPasswords: envBool("HORMOZ_CHECK_PWNED_PASSWORDS", false),
+		MinPasswordLength: envInt("HORMOZ_MIN_PASSWORD_LENGTH", 14),
+		RequireUppercase:  envBool("HORMOZ_REQUIRE_UPPERCASE", true),
+		RequireLowercase:  envBool("HORMOZ_REQUIRE_LOWERCASE", true),
+		RequireNumbers:    envBool("HORMOZ_REQUIRE_NUMBERS", true),
+		RequireSymbols:    envBool("HORMOZ_REQUIRE_SYMBOLS", true),
+
+		// Argon2id parameters (env override, floors enforced)
+		ArgonMemory:      envInt("HORMOZ_ARGON_MEMORY", 65536),
+		ArgonIterations:  envInt("HORMOZ_ARGON_ITERATIONS", 3),
+		ArgonParallelism: envInt("HORMOZ_ARGON_PARALLELISM", 2),
 
 		DefaultCertDuration: envDuration("HORMOZ_CERT_DURATION", 90*24*time.Hour),
 		RenewBefore:         envDuration("HORMOZ_RENEW_BEFORE", 30*24*time.Hour),
@@ -229,6 +237,16 @@ func Load() (*Config, error) {
 	}
 	if c.MaxSessionsPerUser > 100 {
 		return nil, fmt.Errorf("HORMOZ_MAX_SESSIONS_PER_USER must not exceed 100")
+	}
+	// Validate Argon2 parameters (floors enforced)
+	if c.ArgonMemory < 16384 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_MEMORY must be at least 16384 KB (16 MiB)")
+	}
+	if c.ArgonIterations < 1 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_ITERATIONS must be at least 1")
+	}
+	if c.ArgonParallelism < 1 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_PARALLELISM must be at least 1")
 	}
 	return c, nil
 }
