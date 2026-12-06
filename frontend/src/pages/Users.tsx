@@ -91,6 +91,28 @@ export default function Users() {
     }
   };
 
+  const resetMFA = async (id: number, username: string) => {
+    if (
+      !window.confirm(
+        `Turn the second factor of ${username} off? The sessions of the user are revoked and the recovery codes are deleted.`
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      await api.post(`/users/${id}/mfa/reset`, {});
+      setMessage(`The second factor of ${username} was turned off.`);
+      users.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "could not reset the second factor");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       <div className="topbar">
@@ -179,6 +201,7 @@ export default function Users() {
                 <th>Failed logins</th>
                 <th>Last login</th>
                 <th>Created</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -191,6 +214,13 @@ export default function Users() {
                   <td>{u.failed_logins}</td>
                   <td className="mono">{fmtDate(u.last_login_at)}</td>
                   <td className="mono">{fmtDate(u.created_at)}</td>
+                  <td>
+                    {u.mfa_enabled && (
+                      <button className="btn btn-sm btn-danger" onClick={() => resetMFA(u.id, u.username)} disabled={busy}>
+                        Reset MFA
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

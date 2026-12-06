@@ -63,6 +63,54 @@ paths:
         "200": {description: authenticated}
         "401": {description: invalid credentials}
         "429": {description: account locked or rate limited}
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [auth]
+      security: []
+      summary: Complete a login with the code of the authenticator app
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+      responses:
+        "200": {description: authenticated}
+        "401": {description: the challenge or the code is not valid}
+        "403": {description: the account is locked or disabled}
+  /api/v1/auth/mfa/recovery:
+    post:
+      tags: [auth]
+      security: []
+      summary: Complete a login with a recovery code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: {type: string}
+                code: {type: string}
+      responses:
+        "200": {description: authenticated}
+        "401": {description: the challenge or the recovery code is not valid}
+        "403": {description: the account is locked or disabled}
+  /api/v1/users/{id}/mfa/reset:
+    post:
+      tags: [users]
+      summary: Turn the second factor of a user off
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200": {description: the second factor was turned off}
+        "403": {description: the permission is missing}
+        "404": {description: the user does not exist}
   /api/v1/certificates:
     get:
       tags: [certificates]

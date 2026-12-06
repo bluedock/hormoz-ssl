@@ -22,26 +22,35 @@ func authVerify(password, hash string) (bool, error) {
 // a valid code.
 func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	p := s.principal(r)
-	// Re-enrolling must never be possible with a stolen session alone.
-	// When MFA is already enabled, require both the password and a valid
-	// code from the existing second factor.
+	// Enrolling must never be possible with a stolen session alone, so the
+	// password is always required. When the second factor is already
+	// enabled, a valid code of it is required as well.
 	u, hash, err := s.store.GetUserByIDWithHash(r.Context(), p.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the user")
 		return
 	}
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "malformed JSON body")
+		return
+	}
+	if req.Password == "" {
+		writeError(w, http.StatusBadRequest, "reauth_required", "the password is required to enroll MFA")
+		return
+	}
+	ok, _ := authVerify(req.Password, hash)
+	if !ok {
+		s.auditEvent(r, p, "user.mfa_enroll", "user", "", "failure", map[string]any{"reason": "bad_password"})
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
+		return
+	}
 	if u.MFAEnabled {
-		var req struct {
-			Password string `json:"password"`
-			Code     string `json:"code"`
-		}
-		if err := decodeJSON(r, &req); err != nil || req.Password == "" || req.Code == "" {
+		if req.Code == "" {
 			writeError(w, http.StatusBadRequest, "reauth_required", "password and current code are required to re-enroll MFA")
-			return
-		}
-		ok, _ := authVerify(req.Password, hash)
-		if !ok {
-			writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
 			return
 		}
 		secret, err := s.totpForUser(r, p.UserID)
@@ -105,8 +114,19 @@ func (s *Server) handleMFAConfirm(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not enable the second factor")
 		return
 	}
-	s.auditEvent(r, p, "user.mfa_enable", "user", "", "success", nil)
-	writeJSON(w, http.StatusOK, map[string]any{"status": "enabled", "mfa_enabled": true})
+	// The recovery codes are the way in when the phone of the user is
+	// gone. They are shown once, only their hash is stored.
+	codes, err := s.issueRecoveryCodes(r.Context(), p.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the recovery codes")
+		return
+	}
+	s.auditEvent(r, p, "user.mfa_enable", "user", "", "success", map[string]any{"recovery_codes": len(codes)})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         "enabled",
+		"mfa_enabled":    true,
+		"recovery_codes": codes,
+	})
 }
 
 // handleMFADisable turns the second factor off after a password check.
@@ -172,9 +192,10 @@ func (s *Server) handleMFASetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mfa_enabled": u.MFAEnabled,
-		"issuer":      "Hormoz SSL",
-		"account":     u.Username,
+		"mfa_enabled":         u.MFAEnabled,
+		"issuer":              "Hormoz SSL",
+		"account":             u.Username,
+		"recovery_codes_left": s.recoveryCodeCountForUser(r.Context(), u.ID),
 	})
 }
 

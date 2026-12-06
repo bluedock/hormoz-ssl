@@ -50,7 +50,8 @@ func applyOriginalMigrations(t *testing.T, s *Store, before string) {
 // schemaTables are the tables of the schema.
 var schemaTables = []string{
 	"audit_events", "sessions", "api_keys", "password_reset_tokens",
-	"mfa_challenges", "mfa_enrollment_tokens", "revocations", "certificates",
+	"mfa_challenges", "mfa_enrollment_tokens", "mfa_recovery_codes",
+	"revocations", "certificates",
 	"acme_challenges", "acme_authorizations", "acme_orders", "acme_accounts",
 	"issued_keys", "eab_keys", "domains", "system_config", "users", "roles",
 	"schema_migrations",

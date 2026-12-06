@@ -279,6 +279,14 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	}
 	s.auditEvent(r, nil, "auth.mfa_enable", "user", "", "success", nil)
 
+	// The recovery codes are the way in when the phone of the user is
+	// gone. They are shown once, only their hash is stored.
+	codes, err := s.issueRecoveryCodes(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the recovery codes")
+		return
+	}
+
 	// Now issue a proper session since MFA is enrolled
 	u, err := s.store.GetUserByID(r.Context(), userID)
 	if err != nil {
@@ -301,5 +309,8 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	}
 	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success", map[string]any{"mfa": true})
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
-	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, u.ID, u.Username, u.Email, u.Role, perms, browserClient(r)))
+	answer := sessionResponse(tok, exp, u.ID, u.Username, u.Email, u.Role, perms, browserClient(r))
+	answer["mfa_enabled"] = true
+	answer["recovery_codes"] = codes
+	writeJSON(w, http.StatusOK, answer)
 }

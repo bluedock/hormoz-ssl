@@ -43,7 +43,8 @@ func resetTables(t *testing.T, s *Store) {
 	ctx := context.Background()
 	for _, table := range []string{
 		"audit_events", "sessions", "api_keys", "password_reset_tokens",
-		"mfa_challenges", "mfa_enrollment_tokens", "revocations", "certificates",
+		"mfa_challenges", "mfa_enrollment_tokens", "mfa_recovery_codes",
+		"revocations", "certificates",
 		"acme_challenges", "acme_authorizations", "acme_orders", "acme_accounts",
 		"issued_keys", "eab_keys", "domains", "system_config", "users",
 	} {
