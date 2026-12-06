@@ -18,7 +18,7 @@ var ErrNotFound = errors.New("not found")
 // RolePermissions returns the permission list for a role.
 func (s *Store) RolePermissions(ctx context.Context, roleName string) ([]string, error) {
 	var raw []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT permissions::text FROM roles WHERE name = $1`, roleName).Scan(&raw)
+	err := s.DB.QueryRowContext(ctx, `SELECT CAST(permissions AS TEXT) FROM roles WHERE name = $1`, roleName).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}
@@ -130,13 +130,13 @@ func (s *Store) CreateUser(ctx context.Context, username, email, hash string, ro
 // UpdateUser applies the mutable user fields.
 func (s *Store) UpdateUser(ctx context.Context, id int, email, status, roleName string, passwordHash string) error {
 	_, err := s.DB.ExecContext(ctx, `
-		UPDATE users u SET
-			email = COALESCE(NULLIF($2,''), u.email),
-			status = COALESCE(NULLIF($3,''), u.status),
-			role_id = COALESCE((SELECT id FROM roles WHERE name = $4), u.role_id),
-			password_hash = COALESCE(NULLIF($5,''), u.password_hash),
+		UPDATE users SET
+			email = COALESCE(NULLIF($1,''), email),
+			status = COALESCE(NULLIF($2,''), status),
+			role_id = COALESCE((SELECT id FROM roles WHERE name = $3), role_id),
+			password_hash = COALESCE(NULLIF($4,''), password_hash),
 			updated_at = now()
-		WHERE u.id = $1`, id, email, status, roleName, passwordHash)
+		WHERE id = $5`, email, status, roleName, passwordHash, id)
 	return err
 }
 
@@ -150,9 +150,9 @@ func (s *Store) DeleteUser(ctx context.Context, id int) error {
 func (s *Store) RecordLoginFailure(ctx context.Context, id int, maxTries int, window time.Duration) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE users SET failed_logins = failed_logins + 1,
-			locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + CAST($3 AS interval) ELSE locked_until END,
+			locked_until = CASE WHEN failed_logins + 1 >= $1 THEN $2 ELSE locked_until END,
 			updated_at = now()
-		WHERE id = $1`, id, maxTries, window.String())
+		WHERE id = $3`, maxTries, time.Now().UTC().Add(window), id)
 	return err
 }
 
@@ -201,9 +201,12 @@ func (s *Store) CountActiveSessions(ctx context.Context, userID int) (int, error
 // RevokeOldestSession revokes the oldest active session for a user.
 func (s *Store) RevokeOldestSession(ctx context.Context, userID int) error {
 	_, err := s.DB.ExecContext(ctx, `
-		UPDATE sessions SET revoked_at = now() 
-		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
-		ORDER BY created_at ASC LIMIT 1`, userID)
+		UPDATE sessions SET revoked_at = now()
+		WHERE id = (
+			SELECT id FROM sessions
+			WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+			ORDER BY created_at ASC LIMIT 1
+		)`, userID)
 	return err
 }
 
@@ -242,7 +245,7 @@ func (s *Store) StoreAPIKey(ctx context.Context, userID int, name, phcString, pr
 // against the presented key using auth.VerifyAPIKey.
 func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT k.id, k.user_id, r.name, k.scopes::text, k.key_hash
+		SELECT k.id, k.user_id, r.name, CAST(k.scopes AS TEXT), k.key_hash
 		FROM api_keys k JOIN users u ON u.id = k.user_id JOIN roles r ON r.id = u.role_id
 		WHERE k.prefix = $1 AND k.revoked_at IS NULL
 		  AND (k.expires_at IS NULL OR k.expires_at > now())`, prefix)
@@ -268,7 +271,7 @@ func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIK
 // ListAPIKeys returns the keys of a user (never the secret).
 func (s *Store) ListAPIKeys(ctx context.Context, userID int) ([]map[string]any, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT id, name, prefix, scopes::text, last_used_at, expires_at, revoked_at, created_at
+		SELECT id, name, prefix, CAST(scopes AS TEXT), last_used_at, expires_at, revoked_at, created_at
 		FROM api_keys WHERE user_id = $1 ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
@@ -444,29 +447,25 @@ func (s *Store) ClaimMFAChallenge(ctx context.Context, tokenHash string) (int, e
 	return userID, err
 }
 
-// RecordMFAFailure increments the failure counter for a challenge and
-// invalidates it if max attempts exceeded. Returns the user ID and whether
-// the challenge was invalidated.
+// RecordMFAFailure counts a failed attempt of a challenge. The counter and
+// the death of the challenge happen in the same statement, so a flood of
+// requests cannot slip past the limit.
 func (s *Store) RecordMFAFailure(ctx context.Context, tokenHash string) (int, bool, error) {
 	var userID int
 	var failedAttempts, maxFailedAttempts int
 	err := s.DB.QueryRowContext(ctx, `
 		UPDATE mfa_challenges
 		SET failed_attempts = failed_attempts + 1,
-		    last_failed_at = now()
+		    last_failed_at = now(),
+		    used_at = CASE WHEN failed_attempts + 1 >= max_failed_attempts THEN now() ELSE used_at END
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id, failed_attempts, max_failed_attempts`,
 		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
 	if err != nil {
 		return 0, false, err
 	}
-	invalidate := failedAttempts >= maxFailedAttempts
-	if invalidate {
-		_, _ = s.DB.ExecContext(ctx, `
-			UPDATE mfa_challenges SET used_at = now()
-			WHERE token_hash = $1`, tokenHash)
-	}
-	return userID, invalidate, nil
+	return userID, failedAttempts >= maxFailedAttempts, nil
 }
 
 // RecordMFASuccess records a successful MFA verification and updates
@@ -474,18 +473,77 @@ func (s *Store) RecordMFAFailure(ctx context.Context, tokenHash string) (int, bo
 func (s *Store) RecordMFASuccess(ctx context.Context, tokenHash string, step int64) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE mfa_challenges
-		SET used_at = now(), last_used_step = $2
-		WHERE token_hash = $1 AND used_at IS NULL`, tokenHash, step)
+		SET used_at = now(), last_used_step = $1
+		WHERE token_hash = $2 AND used_at IS NULL`, step, tokenHash)
 	return err
 }
 
-// ReleaseMFAChallenge undoes a claim when code verification failed, so a
-// mistyped code does not burn the user's challenge.
-func (s *Store) ReleaseMFAChallenge(ctx context.Context, tokenHash string) error {
-	_, err := s.DB.ExecContext(ctx, `
-		UPDATE mfa_challenges SET used_at = NULL
-		WHERE token_hash = $1`, tokenHash)
-	return err
+// ClaimTOTPStep stores the time step of the code that was used and refuses
+// the call when the step is not newer than the last one. The check and the
+// write happen in the same statement, so two requests that carry the same
+// code cannot both pass.
+func (s *Store) ClaimTOTPStep(ctx context.Context, userID int, step int64) (bool, error) {
+	result, err := s.DB.ExecContext(ctx, `
+		UPDATE users
+		SET totp_last_step = $1, updated_at = now()
+		WHERE id = $2 AND totp_last_step < $1`, step, userID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
+// GetTOTPLastStep returns the time step of the last code that was used.
+func (s *Store) GetTOTPLastStep(ctx context.Context, userID int) (int64, error) {
+	var step int64
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT totp_last_step FROM users WHERE id = $1`, userID).Scan(&step)
+	if err == sql.ErrNoRows {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	return step, nil
+}
+
+// ClaimMFAChallengeForSession claims the challenge of the second factor and
+// creates the session in the same transaction. Only one caller can win the
+// claim, so a code leads to exactly one session.
+func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sessionID string, userID int, ip, ua string, expiresAt time.Time) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var claimed int
+	err = tx.QueryRowContext(ctx, `
+		UPDATE mfa_challenges SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
+		RETURNING user_id`, tokenHash).Scan(&claimed)
+	if err != nil {
+		return err
+	}
+	if claimed != userID {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO sessions (id, user_id, ip_address, user_agent, expires_at)
+		VALUES ($1, $2, $3, $4, $5)`, sessionID, userID, ip, ua, expiresAt); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ConsumeMFAChallenge marks a token as used.
@@ -638,15 +696,15 @@ func (s *Store) ListDomains(ctx context.Context) ([]Domain, error) {
 func (s *Store) UpdateDomain(ctx context.Context, id int, status, verification, provider string, autoRenew *bool, renewBefore *int, notes string) error {
 	_, err := s.DB.ExecContext(ctx, `
 		UPDATE domains SET
-			status = COALESCE(NULLIF($2,''), status),
-			verification = COALESCE(NULLIF($3,''), verification),
-			dns_provider = COALESCE(NULLIF($4,''), dns_provider),
-			auto_renew = COALESCE($5, auto_renew),
-			renew_before_days = COALESCE($6, renew_before_days),
-			notes = CASE WHEN $7 = '' THEN notes ELSE $7 END,
-			verified_at = CASE WHEN $3 IN ('http01','dns01','tls-alpn01','manual') AND verified_at IS NULL THEN now() ELSE verified_at END,
+			status = COALESCE(NULLIF($1,''), status),
+			verification = COALESCE(NULLIF($2,''), verification),
+			dns_provider = COALESCE(NULLIF($3,''), dns_provider),
+			auto_renew = COALESCE($4, auto_renew),
+			renew_before_days = COALESCE($5, renew_before_days),
+			notes = CASE WHEN $6 = '' THEN notes ELSE $6 END,
+			verified_at = CASE WHEN $2 IN ('http01','dns01','tls-alpn01','manual') AND verified_at IS NULL THEN now() ELSE verified_at END,
 			updated_at = now()
-		WHERE id = $1`, id, status, verification, provider, autoRenew, renewBefore, notes)
+		WHERE id = $7`, status, verification, provider, autoRenew, renewBefore, notes, id)
 	return err
 }
 
@@ -683,7 +741,7 @@ func (s *Store) GetACMEAccount(ctx context.Context, id int) (*ACMEAccount, map[s
 	var a ACMEAccount
 	var raw []byte
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT id, email, account_url, ca_id, jwk::text, status, owner_id, created_at, last_used_at
+		SELECT id, email, account_url, ca_id, CAST(jwk AS TEXT), status, owner_id, created_at, last_used_at
 		FROM acme_accounts WHERE id = $1`, id).
 		Scan(&a.ID, &a.Email, &a.AccountURL, &a.CAID, &raw, &a.Status, &a.OwnerID, &a.CreatedAt, &a.LastUsedAt)
 	if err == sql.ErrNoRows {
@@ -719,7 +777,7 @@ func (s *Store) ListACMEAccounts(ctx context.Context) ([]ACMEAccount, error) {
 
 // UpdateACMEAccountStatus changes the account status.
 func (s *Store) UpdateACMEAccountStatus(ctx context.Context, id int, status string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE acme_accounts SET status = $2 WHERE id = $1`, id, status)
+	_, err := s.DB.ExecContext(ctx, `UPDATE acme_accounts SET status = $1 WHERE id = $2`, status, id)
 	return err
 }
 
@@ -745,7 +803,7 @@ func (s *Store) SaveCertificate(ctx context.Context, c *Certificate) (*Certifica
 		    certificate_pem = EXCLUDED.certificate_pem, chain_pem = EXCLUDED.chain_pem,
 		    signed_pem = EXCLUDED.signed_pem,
 		    status = EXCLUDED.status, updated_at = now()
-		RETURNING id, serial_number, serial_hex, common_name, sans::text, certificate_pem, chain_pem,
+		RETURNING id, serial_number, serial_hex, common_name, CAST(sans AS TEXT), certificate_pem, chain_pem,
 		    issuer, subject, not_before, not_after, key_algorithm, signature_algorithm,
 		    fingerprint_sha256, source, domain_id, acme_account_id, acme_order_id, status,
 		    auto_renew, renewal_deadline, revoked_at, revocation_reason, created_at, updated_at,
@@ -780,7 +838,7 @@ func (s *Store) GetCertificate(ctx context.Context, id int) (*Certificate, error
 	var sansRaw []byte
 	var revocationReason sql.NullString
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT id, serial_number, serial_hex, common_name, sans::text, certificate_pem, chain_pem,
+		SELECT id, serial_number, serial_hex, common_name, CAST(sans AS TEXT), certificate_pem, chain_pem,
 		       issuer, subject, not_before, not_after, key_algorithm, signature_algorithm,
 		       fingerprint_sha256, source, domain_id, acme_account_id, acme_order_id, status,
 		       auto_renew, renewal_deadline, revoked_at, revocation_reason, created_at, updated_at
@@ -810,14 +868,14 @@ func (s *Store) ListCertificates(ctx context.Context, status, domain, search str
 		args = append(args, status)
 	}
 	if domain != "" {
-		where = append(where, fmt.Sprintf("(c.common_name = $%d OR c.sans::text LIKE $%d)", len(args)+1, len(args)+2))
+		where = append(where, fmt.Sprintf("(c.common_name = $%d OR CAST(c.sans AS TEXT) LIKE $%d)", len(args)+1, len(args)+2))
 		args = append(args, domain, "%"+domain+"%")
 	}
 	if search != "" {
-		where = append(where, fmt.Sprintf("(c.common_name ILIKE $%d OR c.sans::text ILIKE $%d)", len(args)+1, len(args)+2))
+		where = append(where, fmt.Sprintf("(lower(c.common_name) LIKE lower($%d) OR lower(CAST(c.sans AS TEXT)) LIKE lower($%d))", len(args)+1, len(args)+2))
 		args = append(args, "%"+search+"%", "%"+search+"%")
 	}
-	q := `SELECT c.id, c.serial_number, c.serial_hex, c.common_name, c.sans::text, c.issuer, c.subject,
+	q := `SELECT c.id, c.serial_number, c.serial_hex, c.common_name, CAST(c.sans AS TEXT), c.issuer, c.subject,
 	             c.not_before, c.not_after, c.key_algorithm, c.signature_algorithm, c.fingerprint_sha256,
 	             c.source, c.domain_id, c.acme_account_id, c.status, c.auto_renew, c.renewal_deadline,
 	             c.revoked_at, c.revocation_reason, c.created_at, c.updated_at
@@ -877,12 +935,12 @@ func (s *Store) RevokeCertificate(ctx context.Context, id, userID int, reason in
 	}
 	defer tx.Rollback()
 	var serial string
-	if err := tx.QueryRowContext(ctx, `SELECT serial_number FROM certificates WHERE id = $1 FOR UPDATE`, id).Scan(&serial); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT serial_number FROM certificates WHERE id = $1`+s.rowLock(), id).Scan(&serial); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE certificates SET status = 'revoked', revoked_at = now(), revocation_reason = $2, updated_at = now()
-		WHERE id = $1`, id, reasonText); err != nil {
+		UPDATE certificates SET status = 'revoked', revoked_at = now(), revocation_reason = $1, updated_at = now()
+		WHERE id = $2`, reasonText, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -912,7 +970,7 @@ func (s *Store) SaveOrder(ctx context.Context, orderURL string, accountID *int, 
 		INSERT INTO acme_orders (order_url, account_id, status, identifiers)
 		VALUES ($1,$2,$3,$4)
 		ON CONFLICT (order_url) DO UPDATE SET status = EXCLUDED.status, identifiers = EXCLUDED.identifiers
-		RETURNING id, order_url, account_id, status, identifiers::text, created_at`,
+		RETURNING id, order_url, account_id, status, CAST(identifiers AS TEXT), created_at`,
 		orderURL, accountID, status, ids).
 		Scan(&o.ID, &o.OrderURL, &o.AccountID, &o.Status, &orderIDsRaw, &o.CreatedAt)
 	_ = json.Unmarshal(orderIDsRaw, &o.Identifiers)
@@ -922,7 +980,7 @@ func (s *Store) SaveOrder(ctx context.Context, orderURL string, accountID *int, 
 // ListOrders returns recent ACME orders.
 func (s *Store) ListOrders(ctx context.Context, limit int) ([]ACMEOrder, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT id, order_url, account_id, status, identifiers::text, created_at
+		SELECT id, order_url, account_id, status, CAST(identifiers AS TEXT), created_at
 		FROM acme_orders ORDER BY id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -980,7 +1038,7 @@ func (s *Store) ListChallenges(ctx context.Context, orderID int) ([]ACMEChalleng
 // GetSetting reads a system setting.
 func (s *Store) GetSetting(ctx context.Context, key string) (json.RawMessage, error) {
 	var raw []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT value::text FROM system_config WHERE key = $1`, key).Scan(&raw)
+	err := s.DB.QueryRowContext(ctx, `SELECT CAST(value AS TEXT) FROM system_config WHERE key = $1`, key).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -1002,7 +1060,7 @@ func (s *Store) SetSetting(ctx context.Context, key string, value any, userID *i
 
 // ListSettings returns all settings.
 func (s *Store) ListSettings(ctx context.Context) ([]SystemSetting, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT key, value::text, updated_at FROM system_config ORDER BY key`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, CAST(value AS TEXT), updated_at FROM system_config ORDER BY key`)
 	if err != nil {
 		return nil, err
 	}
@@ -1025,19 +1083,20 @@ func (s *Store) ListSettings(ctx context.Context) ([]SystemSetting, error) {
 // Stats aggregates dashboard counters.
 func (s *Store) Stats(ctx context.Context, soonDays int) (*Stats, error) {
 	var st Stats
+	now := time.Now().UTC()
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT
 		  (SELECT count(*) FROM certificates),
 		  (SELECT count(*) FROM certificates WHERE status = 'active' AND not_after > now()),
-		  (SELECT count(*) FROM certificates WHERE status = 'active' AND not_after > now() AND not_after < now() + ($1 || ' days')::interval),
+		  (SELECT count(*) FROM certificates WHERE status = 'active' AND not_after > now() AND not_after < $1),
 		  (SELECT count(*) FROM certificates WHERE status = 'expired' OR (status = 'active' AND not_after <= now())),
 		  (SELECT count(*) FROM certificates WHERE status = 'revoked'),
 		  (SELECT count(*) FROM domains),
 		  (SELECT count(*) FROM domains WHERE status = 'active'),
 		  (SELECT count(*) FROM acme_accounts),
 		  (SELECT count(*) FROM users),
-		  (SELECT count(*) FROM revocations WHERE revoked_at > now() - interval '30 days')`,
-		soonDays).
+		  (SELECT count(*) FROM revocations WHERE revoked_at > $2)`,
+		now.AddDate(0, 0, soonDays), now.AddDate(0, 0, -30)).
 		Scan(&st.TotalCertificates, &st.ActiveCertificates, &st.ExpiringSoon, &st.ExpiredCertificates,
 			&st.RevokedCertificates, &st.TotalDomains, &st.ActiveDomains, &st.ACMEAccounts,
 			&st.Users, &st.Revocations30d)
@@ -1050,12 +1109,12 @@ func (s *Store) Stats(ctx context.Context, soonDays int) (*Stats, error) {
 // DueForRenewal returns certificates whose renewal window has opened.
 func (s *Store) DueForRenewal(ctx context.Context) ([]Certificate, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT id, serial_number, common_name, sans::text, issuer, subject, not_before, not_after,
+		SELECT id, serial_number, common_name, CAST(sans AS TEXT), issuer, subject, not_before, not_after,
 		       certificate_pem, chain_pem, domain_id, acme_account_id, status, auto_renew
 		FROM certificates
 		WHERE auto_renew = true AND status = 'active'
-		  AND not_after < now() + interval '30 days'
-		ORDER BY not_after ASC`)
+		  AND not_after < $1
+		ORDER BY not_after ASC`, time.Now().UTC().AddDate(0, 0, 30))
 	if err != nil {
 		return nil, err
 	}

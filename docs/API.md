@@ -47,20 +47,47 @@ curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
 ```
 
 The challenge is valid for five minutes and can only be used once. A wrong
-code is refused and leaves the challenge usable, so a mistyped code can be
-retried within the window.
+code counts as a failed attempt of the login: the challenge dies after five
+wrong codes, and the account is locked after the configured number of failed
+logins. A code that was already used is refused even with a new challenge.
+
+When the phone of the user is gone, a recovery code replaces the code of the
+authenticator app:
+
+```bash
+curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
+  -X POST https://ca.hormoz-ssl.local:9443/api/v1/auth/mfa/recovery \
+  -H 'Content-Type: application/json' \
+  -d '{"challenge":"<challenge>","code":"<recovery code>"}'
+```
+
+A recovery code can only be used once. The codes are handed out when the
+second factor is enabled and are shown only once; the database holds their
+hash.
 
 The enrolment returns the secret and the URI that the authenticator app
-scans:
+scans. The password of the user is required, so a stolen session alone
+cannot turn the second factor on or off:
 
 ```bash
 curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
   -X POST https://ca.hormoz-ssl.local:9443/api/v1/auth/mfa/enroll \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}'
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"password":"<password>"}'
 ```
 
 The secret is stored sealed in the database. It is never returned by any
 other endpoint.
+
+An administrator turns the second factor of a user off when no recovery code
+is left. The sessions of the user are revoked and the recovery codes are
+deleted:
+
+```bash
+curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
+  -X POST https://ca.hormoz-ssl.local:9443/api/v1/users/2/mfa/reset \
+  -H "Authorization: Bearer $TOKEN"
+```
 
 ## Roles and permissions
 
@@ -91,10 +118,12 @@ other endpoint.
 | GET | `/api/v1/auth/me` | any | the current user and its permissions |
 | POST | `/api/v1/auth/password` | any | change the own password |
 | POST | `/api/v1/auth/mfa/verify` | — | finish a sign in that needs a one-time code |
-| GET | `/api/v1/auth/mfa` | any | whether the second factor is enabled |
-| POST | `/api/v1/auth/mfa/enroll` | any | start the enrolment, returns the secret and the otpauth URI |
-| POST | `/api/v1/auth/mfa/confirm` | any | confirm the enrolment with the first valid code |
+| POST | `/api/v1/auth/mfa/recovery` | — | finish a sign in with a recovery code |
+| GET | `/api/v1/auth/mfa` | any | whether the second factor is enabled and how many recovery codes are left |
+| POST | `/api/v1/auth/mfa/enroll` | any | start the enrolment, needs the password, returns the secret and the otpauth URI |
+| POST | `/api/v1/auth/mfa/confirm` | any | confirm the enrolment with the first valid code, returns the recovery codes |
 | POST | `/api/v1/auth/mfa/disable` | any | turn the second factor off, needs the password and a code |
+| POST | `/api/v1/users/{id}/mfa/reset` | `users.write` | turn the second factor of a user off and revoke its sessions |
 
 ### Certificates
 

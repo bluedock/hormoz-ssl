@@ -105,17 +105,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.MaxSessionsPerUser > 0 {
 		count, err := s.store.CountActiveSessions(r.Context(), user.ID)
 		if err != nil {
-			s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_count_failed"})
+			s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "session_count_failed"})
 			writeError(w, http.StatusInternalServerError, "internal_error", "could not verify session limit")
 			return
 		} else if count >= s.cfg.MaxSessionsPerUser {
 			// Revoke oldest session - fail if revocation fails
 			if err := s.store.RevokeOldestSession(r.Context(), user.ID); err != nil {
-				s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_oldest_failed"})
+				s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "revoke_oldest_failed"})
 				writeError(w, http.StatusInternalServerError, "internal_error", "could not enforce session limit")
 				return
 			}
-			s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.session_limit", "session", "", "revoked_oldest", map[string]any{"max_sessions": s.cfg.MaxSessionsPerUser})
+			s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.session_limit", "session", "", "success", map[string]any{"reason": "revoked_oldest", "max_sessions": s.cfg.MaxSessionsPerUser})
 		}
 	}
 
@@ -133,14 +133,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Revoke all existing sessions for this user (session fixation protection:
 	// the newly authenticated session is the only valid one).
 	if err := s.store.RevokeAllUserSessions(r.Context(), user.ID); err != nil {
-		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_failed"})
+		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "revoke_failed"})
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke existing sessions")
 		return
 	}
 
 	// Create session record - login must not succeed if session cannot be persisted
 	if err := s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp); err != nil {
-		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_create_failed"})
+		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "session_create_failed"})
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
 		return
 	}
@@ -250,7 +250,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	// Invalidate all sessions for this user (security: password change = revoke sessions)
 	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
-		s.auditEvent(r, p, "user.password_change", "user", "", "failed", map[string]any{"reason": "revoke_failed"})
+		s.auditEvent(r, p, "user.password_change", "user", "", "failure", map[string]any{"reason": "revoke_failed"})
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke sessions after password change")
 		return
 	}

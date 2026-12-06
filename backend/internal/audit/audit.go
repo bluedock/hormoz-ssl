@@ -12,14 +12,21 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
+// DB is the part of the database handle that the recorder uses.
+type DB interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Recorder writes audit events to the database. Audit failures are logged but never
 // abort the business operation that produced them.
 type Recorder struct {
-	db *sql.DB
+	db DB
 }
 
 // New builds a Recorder.
-func New(db *sql.DB) *Recorder { return &Recorder{db: db} }
+func New(db DB) *Recorder { return &Recorder{db: db} }
 
 // Event describes one auditable action.
 type Event struct {
@@ -34,10 +41,23 @@ type Event struct {
 	Details    map[string]any
 }
 
+// validStatuses are the values that the column of the status accepts. The
+// database refuses every other value with a constraint, and the event would
+// be lost without a notice.
+var validStatuses = map[string]bool{
+	"success": true,
+	"failure": true,
+	"denied":  true,
+}
+
 // Record persists the event.
 func (r *Recorder) Record(ctx context.Context, e Event) {
 	if e.Status == "" {
 		e.Status = "success"
+	}
+	if !validStatuses[e.Status] {
+		slog.Warn("audit event has an unknown status", "action", e.Action, "status", e.Status)
+		e.Status = "failure"
 	}
 	if e.ActorLabel == "" {
 		e.ActorLabel = "system"

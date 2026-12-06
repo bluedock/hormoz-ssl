@@ -61,20 +61,28 @@ func Code(secret Secret, at time.Time) (string, error) {
 // Verify checks a code against the secret, accepting the neighbouring time
 // steps. It returns nil when the code is valid.
 func Verify(secret Secret, code string, at time.Time) error {
+	_, err := VerifyStep(secret, code, at)
+	return err
+}
+
+// VerifyStep checks a code against the secret and returns the time step of
+// the code. The step tells whether the code was already used, so a code
+// cannot be replayed inside the window of the neighbouring steps.
+func VerifyStep(secret Secret, code string, at time.Time) (int64, error) {
 	code = strings.TrimSpace(code)
 	if len(code) != Digits {
-		return fmt.Errorf("the code must have %d digits", Digits)
+		return 0, fmt.Errorf("the code must have %d digits", Digits)
 	}
 	for delta := -Skew; delta <= Skew; delta++ {
 		expected, err := Code(secret, at.Add(time.Duration(delta)*Period*time.Second))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if hmac.Equal([]byte(expected), []byte(code)) {
-			return nil
+			return (at.Unix() + int64(delta)*Period) / Period, nil
 		}
 	}
-	return fmt.Errorf("the code is not valid")
+	return 0, fmt.Errorf("the code is not valid")
 }
 
 // ProvisioningURI builds the otpauth:// URI that the authenticator apps scan.

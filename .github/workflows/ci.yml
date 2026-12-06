@@ -14,6 +14,19 @@ jobs:
   backend:
     name: Backend (Go)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret-postgres
+          POSTGRES_DB: hormoz_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -39,10 +52,19 @@ jobs:
       - name: Vet
         run: go vet ./...
         working-directory: backend
+      - name: Migrations are unchanged
+        # A migration that was already applied may not change. The schema of a
+        # running database follows the files that are on the disk.
+        run: ../scripts/check-migrations.sh
+        working-directory: backend
       - name: Build
         run: go build ./...
         working-directory: backend
       - name: Test
+        # The suite runs against SQLite and, when the environment names one,
+        # against PostgreSQL as well.
+        env:
+          HORMOZ_TEST_DATABASE_URL: postgres://postgres:ci-only-not-a-real-secret-postgres@localhost:5432/hormoz_test?sslmode=disable
         run: go test ./...
         working-directory: backend
       - name: govulncheck
@@ -82,43 +104,8 @@ jobs:
 
       - name: Validate OpenAPI spec
         run: |
-          # Extract the OpenAPI spec from the source and validate it
-          python3 -c "
-import yaml, sys, re
-with open('internal/api/openapi.go', 'r') as f:
-    content = f.read()
-# Extract the YAML between backticks
-match = re.search(r'openAPIYAML\s*=\s*\`([^\`]+)\`', content, re.DOTALL)
-if not match:
-    print('ERROR: Could not find OpenAPI spec in openapi.go')
-    sys.exit(1)
-spec = match.group(1)
-try:
-    data = yaml.safe_load(spec)
-    print('OpenAPI spec is valid YAML')
-    print(f'Title: {data.get(\"info\", {}).get(\"title\")}')
-    print(f'Version: {data.get(\"info\", {}).get(\"version\")}')
-    paths = data.get('paths', {})
-    print(f'Paths: {len(paths)}')
-    # Verify required sections exist
-    if 'info' not in data:
-        print('ERROR: Missing info section')
-        sys.exit(1)
-    if 'paths' not in data:
-        print('ERROR: Missing paths section')
-        sys.exit(1)
-    if 'components' not in data:
-        print('ERROR: Missing components section')
-        sys.exit(1)
-    # Verify security schemes
-    if 'securitySchemes' not in data['components']:
-        print('ERROR: Missing securitySchemes in components')
-        sys.exit(1)
-    print('All required OpenAPI sections present')
-except yaml.YAMLError as e:
-    print(f'ERROR: Invalid OpenAPI YAML: {e}')
-    sys.exit(1)
-"
+          sudo apt-get install -y -qq python3-yaml
+          python3 ../scripts/validate_openapi.py
         working-directory: backend
 
   compose:
