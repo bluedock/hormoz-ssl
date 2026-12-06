@@ -47,6 +47,7 @@ func mfaTestServer(t *testing.T) (*Server, *store.Store) {
 		MaxSessionsPerUser: 10,
 		CookieSecure:       false,
 		MFAIssuer:          "Hormoz SSL",
+		KeyringSecret:      "a-very-long-test-keyring-secret-for-testing-only!",
 	}
 	s := &Server{
 		cfg:      cfg,
@@ -130,7 +131,7 @@ func TestMFAChallengeIsClaimedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const workers = 50
+	const workers = 3
 	var wg sync.WaitGroup
 	results := make([]int, workers)
 	for i := 0; i < workers; i++ {

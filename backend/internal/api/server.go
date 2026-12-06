@@ -251,6 +251,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/auth/password/reset/confirm", s.handlePasswordResetConfirm)
 	s.mux.HandleFunc("/api/v1/auth/mfa/verify", s.handleMFAVerify)
 	s.mux.HandleFunc("/api/v1/auth/mfa/recovery", s.handleMFARecovery)
+	s.mux.HandleFunc("/api/v1/auth/mfa/recovery-codes/regenerate", s.auth("", s.handleMFARecoveryCodesRegenerate))
 	s.mux.HandleFunc("/api/v1/auth/mfa/enroll/token", s.handleMFAEnrollWithToken)
 	s.mux.HandleFunc("/api/v1/auth/mfa/confirm/token", s.handleMFAConfirmWithToken)
 	s.mux.HandleFunc("/api/v1/auth/mfa", s.auth("", s.handleMFASetup))
@@ -785,17 +786,19 @@ func newRateLimiter(globalRPS float64, globalBurst int) *rateLimiter {
 		globalLimit: globalRPS,
 		globalBurst: globalBurst,
 		endpointLimits: map[string]endpointLimit{
-			"/api/v1/auth/login":                  {rps: 5, burst: 10},
-			"/api/v1/auth/mfa/verify":             {rps: 10, burst: 20},
-			"/api/v1/auth/password/reset/request": {rps: 1, burst: 3},
-			"/api/v1/auth/password/reset/confirm": {rps: 1, burst: 3},
-			"/api/v1/auth/password":               {rps: 3, burst: 5},
-			"/api/v1/users":                       {rps: 20, burst: 50},
-			"/api/v1/api-keys":                    {rps: 10, burst: 20},
-			"/api/v1/certificates":                {rps: 30, burst: 60},
-			"/api/v1/domains":                     {rps: 20, burst: 40},
-			"/api/v1/acme/accounts":               {rps: 10, burst: 20},
-			"/api/v1/acme/directory":              {rps: 50, burst: 100},
+			"/api/v1/auth/login":                         {rps: 5, burst: 10},
+			"/api/v1/auth/mfa/verify":                    {rps: 10, burst: 20},
+			"/api/v1/auth/mfa/recovery":                  {rps: 10, burst: 20},
+			"/api/v1/auth/mfa/recovery-codes/regenerate": {rps: 1, burst: 3},
+			"/api/v1/auth/password/reset/request":        {rps: 1, burst: 3},
+			"/api/v1/auth/password/reset/confirm":        {rps: 1, burst: 3},
+			"/api/v1/auth/password":                      {rps: 3, burst: 5},
+			"/api/v1/users":                              {rps: 20, burst: 50},
+			"/api/v1/api-keys":                           {rps: 10, burst: 20},
+			"/api/v1/certificates":                       {rps: 30, burst: 60},
+			"/api/v1/domains":                            {rps: 20, burst: 40},
+			"/api/v1/acme/accounts":                      {rps: 10, burst: 20},
+			"/api/v1/acme/directory":                     {rps: 50, burst: 100},
 		},
 		apiKeyLimits: map[string]apiKeyLimit{
 			"default": {rps: 100, burst: 200},

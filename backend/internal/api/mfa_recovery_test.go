@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hormoz-ssl/backend/internal/auth"
+	"github.com/hormoz-ssl/backend/internal/store"
 )
 
 // recoveryLogin sends a recovery code for a challenge and returns the answer.
@@ -100,7 +100,7 @@ func TestWrongRecoveryCodeIsRefused(t *testing.T) {
 }
 
 // TestRecoveryCodesAreStoredAsHashes checks that the database holds no
-// plain code.
+// plain code and that codes are stored as HMAC-SHA256.
 func TestRecoveryCodesAreStoredAsHashes(t *testing.T) {
 	s, st := mfaTestServer(t)
 	mfaUser(t, s, st, "noah")
@@ -118,8 +118,15 @@ func TestRecoveryCodesAreStoredAsHashes(t *testing.T) {
 	if stored == codes[0] {
 		t.Fatal("the recovery code is stored in plain text")
 	}
-	if stored != auth.HashAPIKey(codes[0]) {
-		t.Fatal("the stored hash does not belong to the code")
+	// Verify it's an HMAC-SHA256 hash (64 hex chars = 32 bytes)
+	if len(stored) != 64 {
+		t.Fatalf("stored hash has wrong length %d, expected 64", len(stored))
+	}
+	// Verify we can compute the same HMAC
+	hmacKey := store.DeriveRecoveryHMACKeyForTest(s.cfg.KeyringSecret)
+	expectedHash := store.HMACRecoveryCodeForTest(hmacKey, codes[0])
+	if stored != expectedHash {
+		t.Fatalf("stored hash does not match expected HMAC: got %s, want %s", stored, expectedHash)
 	}
 }
 

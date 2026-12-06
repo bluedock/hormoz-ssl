@@ -10,11 +10,6 @@ import (
 	"github.com/hormoz-ssl/backend/internal/store"
 )
 
-// authVerify checks a password against a stored hash.
-func authVerify(password, hash string) (bool, error) {
-	return auth.VerifyPassword(password, hash)
-}
-
 // handleMFAEnroll starts the enrolment of a time-based one-time password.
 //
 // The secret is returned once, together with the otpauth:// URI that the
@@ -42,9 +37,10 @@ func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "reauth_required", "the password is required to enroll MFA")
 		return
 	}
-	ok, _ := authVerify(req.Password, hash)
+	ok, _ := auth.VerifyPassword(req.Password, hash)
 	if !ok {
 		s.auditEvent(r, p, "user.mfa_enroll", "user", "", "failure", map[string]any{"reason": "bad_password"})
+		_ = s.store.RecordLoginFailure(r.Context(), p.UserID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
 		return
 	}
@@ -150,8 +146,9 @@ func (s *Server) handleMFADisable(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "mfa_required", "MFA cannot be disabled when global policy requires it")
 		return
 	}
-	ok, _ := authVerify(req.Password, hash)
+	ok, _ := auth.VerifyPassword(req.Password, hash)
 	if !ok {
+		_ = s.store.RecordLoginFailure(r.Context(), u.ID, s.cfg.MaxLoginTries, s.cfg.LockoutWindow)
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "the password is incorrect")
 		return
 	}
