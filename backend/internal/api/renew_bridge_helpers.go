@@ -35,5 +35,3 @@ func parseSANs(cert *x509.Certificate) []string {
 func fingerprint(cert *x509.Certificate) string {
 	return ca.FingerprintSHA256(cert)
 }
-
-var _ = fmt.Sprintf

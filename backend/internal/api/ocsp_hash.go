@@ -32,8 +32,3 @@ func issuerHashes(issuer *x509.Certificate) (nameHash, keyHash []byte, err error
 	keySum := sha1.Sum(issuer.RawSubjectPublicKeyInfo)
 	return nameSum[:], keySum[:], nil
 }
-
-// ensure the asn1 import is used.
-var _ = asn1.ObjectIdentifier{}
-var _ = crypto.SHA256
-var _ = fmt.Sprintf

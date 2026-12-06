@@ -81,9 +81,5 @@ func keyFromPEM(data []byte) (crypto.Signer, error) {
 	if key.Curve != elliptic.P256() {
 		return nil, fmt.Errorf("unsupported curve %s", key.Curve.Params().Name)
 	}
-	_ = big.NewInt(0)
 	return key, nil
 }
-
-// ensure the store package is referenced in this file
-var _ = store.ErrNotFound
