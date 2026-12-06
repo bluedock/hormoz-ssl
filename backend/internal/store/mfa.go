@@ -13,8 +13,8 @@ import (
 // an already-enabled second factor.
 func (s *Store) SetPendingTOTP(ctx context.Context, userID int, sealed string) error {
 	_, err := s.DB.ExecContext(ctx,
-		`UPDATE users SET pending_totp_secret = $2, updated_at = now() WHERE id = $1`,
-		userID, sealed)
+		`UPDATE users SET pending_totp_secret = $1, updated_at = now() WHERE id = $2`,
+		sealed, userID)
 	return err
 }
 
@@ -49,8 +49,8 @@ func (s *Store) GetTOTP(ctx context.Context, userID int) (string, error) {
 // EnableTOTP confirms the enrolment and turns the second factor on.
 func (s *Store) EnableTOTP(ctx context.Context, userID int, sealed string) error {
 	_, err := s.DB.ExecContext(ctx,
-		`UPDATE users SET totp_secret = $2, pending_totp_secret = NULL, mfa_enabled = true, updated_at = now() WHERE id = $1`,
-		userID, sealed)
+		`UPDATE users SET totp_secret = $1, pending_totp_secret = NULL, mfa_enabled = true, updated_at = now() WHERE id = $2`,
+		sealed, userID)
 	return err
 }
 
@@ -104,7 +104,7 @@ func (s *Store) GetCertificateBySerial(ctx context.Context, serial string) (*Cer
 		trimmed = "0"
 	}
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT id, serial_number, serial_hex, common_name, sans::text, issuer, subject,
+		SELECT id, serial_number, serial_hex, common_name, CAST(sans AS TEXT), issuer, subject,
 		       not_before, not_after, key_algorithm, signature_algorithm, fingerprint_sha256,
 		       source, domain_id, acme_account_id, status, auto_renew, renewal_deadline,
 		       revoked_at, created_at, updated_at

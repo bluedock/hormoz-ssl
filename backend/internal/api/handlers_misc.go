@@ -14,6 +14,7 @@ import (
 
 	"github.com/hormoz-ssl/backend/internal/auth"
 	"github.com/hormoz-ssl/backend/internal/ca"
+	"github.com/hormoz-ssl/backend/internal/store"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +117,7 @@ func (s *Server) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.store.CreateDomain(r.Context(), name, req.Verification, req.DNSProvider, auto, renew, notes)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
+		if store.IsDuplicateKey(err) {
 			writeError(w, http.StatusConflict, "domain_exists", "the domain is already registered")
 			return
 		}
@@ -289,7 +290,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	p := s.principal(r)
 	u, err := s.store.CreateUser(r.Context(), req.Username, req.Email, hash, req.Role)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key value") || strings.Contains(err.Error(), "duplicate key") {
+		if store.IsDuplicateKey(err) {
 			writeError(w, http.StatusConflict, "user_exists", "the username is already taken")
 			return
 		}
