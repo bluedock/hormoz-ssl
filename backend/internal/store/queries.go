@@ -447,29 +447,25 @@ func (s *Store) ClaimMFAChallenge(ctx context.Context, tokenHash string) (int, e
 	return userID, err
 }
 
-// RecordMFAFailure increments the failure counter for a challenge and
-// invalidates it if max attempts exceeded. Returns the user ID and whether
-// the challenge was invalidated.
+// RecordMFAFailure counts a failed attempt of a challenge. The counter and
+// the death of the challenge happen in the same statement, so a flood of
+// requests cannot slip past the limit.
 func (s *Store) RecordMFAFailure(ctx context.Context, tokenHash string) (int, bool, error) {
 	var userID int
 	var failedAttempts, maxFailedAttempts int
 	err := s.DB.QueryRowContext(ctx, `
 		UPDATE mfa_challenges
 		SET failed_attempts = failed_attempts + 1,
-		    last_failed_at = now()
+		    last_failed_at = now(),
+		    used_at = CASE WHEN failed_attempts + 1 >= max_failed_attempts THEN now() ELSE used_at END
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id, failed_attempts, max_failed_attempts`,
 		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
 	if err != nil {
 		return 0, false, err
 	}
-	invalidate := failedAttempts >= maxFailedAttempts
-	if invalidate {
-		_, _ = s.DB.ExecContext(ctx, `
-			UPDATE mfa_challenges SET used_at = now()
-			WHERE token_hash = $1`, tokenHash)
-	}
-	return userID, invalidate, nil
+	return userID, failedAttempts >= maxFailedAttempts, nil
 }
 
 // RecordMFASuccess records a successful MFA verification and updates
@@ -480,6 +476,41 @@ func (s *Store) RecordMFASuccess(ctx context.Context, tokenHash string, step int
 		SET used_at = now(), last_used_step = $1
 		WHERE token_hash = $2 AND used_at IS NULL`, step, tokenHash)
 	return err
+}
+
+// ClaimMFAChallengeForSession claims the challenge of the second factor and
+// creates the session in the same transaction. Only one caller can win the
+// claim, so a code leads to exactly one session.
+func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sessionID string, userID int, ip, ua string, expiresAt time.Time) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var claimed int
+	err = tx.QueryRowContext(ctx, `
+		UPDATE mfa_challenges SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
+		RETURNING user_id`, tokenHash).Scan(&claimed)
+	if err != nil {
+		return err
+	}
+	if claimed != userID {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sessions SET revoked_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO sessions (id, user_id, ip_address, user_agent, expires_at)
+		VALUES ($1, $2, $3, $4, $5)`, sessionID, userID, ip, ua, expiresAt); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReleaseMFAChallenge undoes a claim when code verification failed, so a

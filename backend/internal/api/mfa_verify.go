@@ -7,7 +7,6 @@ import (
 
 	"github.com/hormoz-ssl/backend/internal/auth"
 	"github.com/hormoz-ssl/backend/internal/mfa"
-	"github.com/hormoz-ssl/backend/internal/store"
 )
 
 // authRandomToken returns a URL-safe random string.
@@ -49,31 +48,21 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify the TOTP code and check for replay
-	currentStep := time.Now().Unix() / 30
-	if challenge.LastUsedStep != nil && *challenge.LastUsedStep >= currentStep {
-		writeError(w, http.StatusUnauthorized, "invalid_code", "the code has already been used")
-		return
-	}
-
+	// The code is checked against the secret of the user. A wrong code
+	// counts as an attempt of the challenge and kills it when the limit is
+	// reached.
 	if err := mfa.Verify(mfa.Secret(secret), req.Code, time.Now()); err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
 
-		// Record the failure and check if we should invalidate the challenge
 		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
 		if failErr != nil {
-			slog.Warn("failed to record MFA failure", "error", failErr)
+			slog.Warn("failed to record the MFA failure", "error", failErr)
 		} else if invalidate {
-			s.auditEvent(r, nil, "auth.mfa", "user", "", "invalidate", map[string]any{"reason": "max_failed_attempts"})
+			s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "challenge_invalidated": true})
 		}
 
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
 		return
-	}
-
-	// Record successful verification and update last used step
-	if err := s.store.RecordMFASuccess(r.Context(), tokenHash, time.Now().Unix()/30); err != nil {
-		slog.Warn("failed to record MFA success", "error", err)
 	}
 
 	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
@@ -92,13 +81,6 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Session fixation protection: a successful MFA login invalidates
-	// existing sessions just like a password login does.
-	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
-		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_failed", "mfa": true})
-		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke existing sessions")
-		return
-	}
 	perms, err := s.store.RolePermissions(r.Context(), u.Role)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the permissions")
@@ -106,33 +88,17 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.RecordLoginSuccess(r.Context(), u.ID)
 
-	// Enforce max sessions per user - fail if DB error to avoid bypassing the limit
-	if s.cfg.MaxSessionsPerUser > 0 {
-		count, err := s.store.CountActiveSessions(r.Context(), u.ID)
-		if err != nil {
-			s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_count_failed", "mfa": true})
-			writeError(w, http.StatusInternalServerError, "internal_error", "could not verify session limit")
-			return
-		} else if count >= s.cfg.MaxSessionsPerUser {
-			// Revoke oldest session - fail if revocation fails
-			if err := s.store.RevokeOldestSession(r.Context(), u.ID); err != nil {
-				s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "revoke_oldest_failed", "mfa": true})
-				writeError(w, http.StatusInternalServerError, "internal_error", "could not enforce session limit")
-				return
-			}
-			s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.session_limit", "session", "", "revoked_oldest", map[string]any{"max_sessions": s.cfg.MaxSessionsPerUser})
-		}
-	}
-
 	tok, sessionID, exp, err := s.tokens.Issue(u.ID, u.Username, u.Role)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not issue the token")
 		return
 	}
-	// Create session record - MFA login must not succeed if session cannot be persisted
-	if err := s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
-		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failed", map[string]any{"reason": "session_create_failed", "mfa": true})
-		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
+	// The challenge is claimed and the session is written in one
+	// transaction. A code that is sent twice therefore leads to one
+	// session only.
+	if err := s.store.ClaimMFAChallengeForSession(r.Context(), tokenHash, sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "challenge_claimed", "mfa": true})
+		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
 		return
 	}
 	s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "success",
@@ -264,7 +230,7 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 		if failErr != nil {
 			slog.Warn("failed to record MFA enrollment failure", "error", failErr)
 		} else if invalidate {
-			s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "invalidate", map[string]any{"reason": "max_failed_attempts"})
+			s.auditEvent(r, nil, "auth.mfa_confirm", "user", "", "failure", map[string]any{"reason": "max_failed_attempts", "token_invalidated": true})
 		}
 
 		writeError(w, http.StatusUnauthorized, "invalid_code", "the code is not valid")
@@ -307,5 +273,3 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 	setSessionCookie(w, tok, exp, s.cfg.CookieSecure)
 	writeJSON(w, http.StatusOK, sessionResponse(tok, exp, u.ID, u.Username, u.Email, u.Role, perms, browserClient(r)))
 }
-
-var _ = store.ErrNotFound

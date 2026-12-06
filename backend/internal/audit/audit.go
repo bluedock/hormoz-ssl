@@ -41,10 +41,23 @@ type Event struct {
 	Details    map[string]any
 }
 
+// validStatuses are the values that the column of the status accepts. The
+// database refuses every other value with a constraint, and the event would
+// be lost without a notice.
+var validStatuses = map[string]bool{
+	"success": true,
+	"failure": true,
+	"denied":  true,
+}
+
 // Record persists the event.
 func (r *Recorder) Record(ctx context.Context, e Event) {
 	if e.Status == "" {
 		e.Status = "success"
+	}
+	if !validStatuses[e.Status] {
+		slog.Warn("audit event has an unknown status", "action", e.Action, "status", e.Status)
+		e.Status = "failure"
 	}
 	if e.ActorLabel == "" {
 		e.ActorLabel = "system"

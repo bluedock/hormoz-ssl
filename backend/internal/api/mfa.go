@@ -155,7 +155,7 @@ func (s *Server) handleMFADisable(w http.ResponseWriter, r *http.Request) {
 	}
 	// Revoke all sessions when MFA is disabled (security: MFA change = revoke sessions)
 	if err := s.store.RevokeAllUserSessions(r.Context(), u.ID); err != nil {
-		s.auditEvent(r, p, "user.mfa_disable", "user", "", "failed", map[string]any{"reason": "revoke_failed"})
+		s.auditEvent(r, p, "user.mfa_disable", "user", "", "failure", map[string]any{"reason": "revoke_failed"})
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not revoke sessions after MFA disable")
 		return
 	}
