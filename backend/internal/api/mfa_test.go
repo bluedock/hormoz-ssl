@@ -212,6 +212,51 @@ func TestMFAChallengeExpires(t *testing.T) {
 	}
 }
 
+// TestMFACodeCannotBeReplayedWithANewChallenge checks that a code that was
+// used once is refused even when a new challenge is issued for it.
+func TestMFACodeCannotBeReplayedWithANewChallenge(t *testing.T) {
+	s, st := mfaTestServer(t)
+	secret := mfaUser(t, s, st, "grace")
+	code, err := mfa.Code(secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := mfaChallenge(t, s, "grace")
+	if rec := verifyMFA(t, s, first, code); rec.Code != http.StatusOK {
+		t.Fatalf("the first use must succeed, got status %d", rec.Code)
+	}
+
+	second := mfaChallenge(t, s, "grace")
+	rec := verifyMFA(t, s, second, code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a replayed code must be refused, got status %d", rec.Code)
+	}
+	count, err := st.CountActiveSessions(t.Context(), userID(t, s, "grace"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("the replay must not create a session, got %d", count)
+	}
+}
+
+// TestMFACodeOfTheNextStepIsAccepted checks that a code of the next time
+// step works, so the protection does not block a user whose clock runs
+// slightly ahead.
+func TestMFACodeOfTheNextStepIsAccepted(t *testing.T) {
+	s, st := mfaTestServer(t)
+	secret := mfaUser(t, s, st, "heidi")
+	code, err := mfa.Code(secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := mfaChallenge(t, s, "heidi")
+	if rec := verifyMFA(t, s, token, code); rec.Code != http.StatusOK {
+		t.Fatalf("the code of the next step must be accepted, got status %d", rec.Code)
+	}
+}
+
 // TestMFAChallengeIsSingleUse checks that a challenge cannot be used twice.
 func TestMFAChallengeIsSingleUse(t *testing.T) {
 	s, st := mfaTestServer(t)

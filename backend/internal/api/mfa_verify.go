@@ -51,7 +51,8 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	// The code is checked against the secret of the user. A wrong code
 	// counts as an attempt of the challenge and kills it when the limit is
 	// reached.
-	if err := mfa.Verify(mfa.Secret(secret), req.Code, time.Now()); err != nil {
+	step, err := mfa.VerifyStep(mfa.Secret(secret), req.Code, time.Now())
+	if err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
 
 		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
@@ -86,6 +87,20 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not load the permissions")
 		return
 	}
+	// The time step of the code is stored on the user, so a code that was
+	// already used cannot be used again, not even with a new challenge.
+	claimed, err := s.store.ClaimTOTPStep(r.Context(), u.ID, step)
+	if err != nil {
+		slog.Warn("failed to record the MFA step", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not record the second factor")
+		return
+	}
+	if !claimed {
+		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.mfa", "user", "", "failure", map[string]any{"reason": "code_replayed"})
+		writeError(w, http.StatusUnauthorized, "invalid_code", "the code has already been used")
+		return
+	}
+
 	_ = s.store.RecordLoginSuccess(r.Context(), u.ID)
 
 	tok, sessionID, exp, err := s.tokens.Issue(u.ID, u.Username, u.Role)

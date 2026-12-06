@@ -478,6 +478,39 @@ func (s *Store) RecordMFASuccess(ctx context.Context, tokenHash string, step int
 	return err
 }
 
+// ClaimTOTPStep stores the time step of the code that was used and refuses
+// the call when the step is not newer than the last one. The check and the
+// write happen in the same statement, so two requests that carry the same
+// code cannot both pass.
+func (s *Store) ClaimTOTPStep(ctx context.Context, userID int, step int64) (bool, error) {
+	result, err := s.DB.ExecContext(ctx, `
+		UPDATE users
+		SET totp_last_step = $1, updated_at = now()
+		WHERE id = $2 AND totp_last_step < $1`, step, userID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
+// GetTOTPLastStep returns the time step of the last code that was used.
+func (s *Store) GetTOTPLastStep(ctx context.Context, userID int) (int64, error) {
+	var step int64
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT totp_last_step FROM users WHERE id = $1`, userID).Scan(&step)
+	if err == sql.ErrNoRows {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	return step, nil
+}
+
 // ClaimMFAChallengeForSession claims the challenge of the second factor and
 // creates the session in the same transaction. Only one caller can win the
 // claim, so a code leads to exactly one session.
