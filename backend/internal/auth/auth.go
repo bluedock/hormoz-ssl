@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +71,11 @@ type PasswordPolicy struct {
 	RequireLower  bool
 	RequireNumber bool
 	RequireSymbol bool
+	// If set, password must not equal username or email local part.
+	DisallowUsername bool
+	DisallowEmail    bool
+	Username         string
+	Email            string
 }
 
 // DefaultPasswordPolicy returns a secure default policy.
@@ -82,6 +86,22 @@ func DefaultPasswordPolicy() PasswordPolicy {
 		RequireLower:  true,
 		RequireNumber: true,
 		RequireSymbol: true,
+	}
+}
+
+// PasswordPolicyFromConfig creates a PasswordPolicy from the application config values.
+// Takes config values directly to avoid config package dependency.
+func PasswordPolicyFromConfig(minLength int, requireUpper, requireLower, requireNumber, requireSymbol bool, username, email string) PasswordPolicy {
+	return PasswordPolicy{
+		MinLength:        minLength,
+		RequireUpper:     requireUpper,
+		RequireLower:     requireLower,
+		RequireNumber:    requireNumber,
+		RequireSymbol:    requireSymbol,
+		DisallowUsername: true,
+		DisallowEmail:    true,
+		Username:         username,
+		Email:            email,
 	}
 }
 
@@ -122,39 +142,46 @@ func (p PasswordPolicy) ValidatePassword(password string) error {
 	if hasCommonPattern(password) {
 		return errors.New("password contains common patterns, choose a more unique password")
 	}
+	// Password must not equal username or email local part
+	if p.DisallowUsername && p.Username != "" && password == p.Username {
+		return errors.New("password must not be the same as the username")
+	}
+	if p.DisallowEmail && p.Email != "" {
+		localPart := strings.Split(p.Email, "@")[0]
+		if password == localPart {
+			return errors.New("password must not be the same as the email address")
+		}
+	}
 	return nil
 }
 
 // hasCommonPattern checks for common weak password patterns.
+// Only checks a small, non-substring-matching list.
 func hasCommonPattern(password string) bool {
 	lower := strings.ToLower(password)
-	patterns := []string{
-		"123456", "password", "admin", "qwerty", "abc123",
-		"letmein", "welcome", "monkey", "dragon", "master",
-		"hormoz", "ssl", "cert", "ca", "root",
+	// Only exact matches against a very small list of the most common passwords.
+	exactPatterns := []string{
+		"password",
+		"admin",
+		"letmein",
 	}
-	for _, p := range patterns {
-		if strings.Contains(lower, p) {
+	for _, p := range exactPatterns {
+		if lower == p {
 			return true
 		}
 	}
-	// Check for repeated characters (aaa, 111, etc.)
-	for i := 2; i < len(password); i++ {
-		if password[i] == password[i-1] && password[i] == password[i-2] {
+	// Check for repeated characters (aaa, 111, etc.) - only 4+ in a row
+	for i := 3; i < len(password); i++ {
+		if password[i] == password[i-1] && password[i] == password[i-2] && password[i] == password[i-3] {
 			return true
 		}
-	}
-	// Check for sequential characters (abc, 123, etc.)
-	sequential := regexp.MustCompile(`(?:abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz|012|123|234|345|456|567|678|789)`)
-	if sequential.MatchString(lower) {
-		return true
 	}
 	return false
 }
 
 // HashPassword produces an Argon2id PHC string.
 // HashPassword produces an Argon2id PHC string after validating against policy.
-func HashPassword(password string, policy PasswordPolicy) (string, error) {
+func HashPassword(password string, policy PasswordPolicy, argonParams ...Argon2Params) (string, error) {
 	if err := policy.ValidatePassword(password); err != nil {
 		return "", err
 	}
@@ -162,17 +189,37 @@ func HashPassword(password string, policy PasswordPolicy) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	time, memory, threads, keyLen := argonParamsFromEnv()
-	key := argon2.IDKey([]byte(password), salt, time, memory, threads, keyLen)
+	var params Argon2Params
+	if len(argonParams) > 0 {
+		params = argonParams[0]
+	} else {
+		params = DefaultArgon2Params()
+	}
+	if err := params.Validate(); err != nil {
+		return "", err
+	}
+	key := argon2.IDKey([]byte(password), salt, params.Iterations, params.Memory, params.Parallelism, params.KeyLength)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
-		memory, time, threads,
+		params.Memory, params.Iterations, params.Parallelism,
 		base64.RawStdEncoding.EncodeToString(salt),
 		base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
 // HashPasswordDefault uses the default policy for backward compatibility.
 func HashPasswordDefault(password string) (string, error) {
-	return HashPassword(password, DefaultPasswordPolicy())
+	return HashPassword(password, DefaultPasswordPolicy(), DefaultArgon2Params())
+}
+
+// HashPasswordFromConfig creates a password hash using the config's Argon2 parameters.
+// Takes the Argon2 parameters directly to avoid config package dependency.
+func HashPasswordFromConfig(password string, policy PasswordPolicy, memory, iterations, parallelism int) (string, error) {
+	params := Argon2Params{
+		Memory:      uint32(memory),
+		Iterations:  uint32(iterations),
+		Parallelism: uint8(parallelism),
+		KeyLength:   32,
+	}
+	return HashPassword(password, policy, params)
 }
 
 // VerifyPassword checks a password against a PHC hash in constant time.
@@ -199,6 +246,97 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	}
 	got := argon2.IDKey([]byte(password), salt, t, mem, p, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
+}
+
+// DummyVerify runs Argon2id with default parameters to simulate password
+// verification time. Used for unknown users to prevent timing-based
+// user enumeration.
+func DummyVerify(password string) {
+	// Use default Argon2id parameters (same as GenerateAPIKey)
+	salt := make([]byte, 16)
+	// Use a fixed salt for dummy verification
+	copy(salt, []byte("hormoz-ssl-dummy-salt-12"))
+	_ = argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
+}
+
+// verificationSemaphore limits concurrent password/API key verifications
+// to prevent CPU exhaustion. Max 4 concurrent, 5s wait => HTTP 503.
+var verificationSemaphore = make(chan struct{}, 4)
+
+// AcquireVerificationSemaphore acquires a slot for password/API key verification.
+// Returns true if acquired, false if timeout (5s).
+func AcquireVerificationSemaphore() bool {
+	select {
+	case verificationSemaphore <- struct{}{}:
+		return true
+	case <-time.After(5 * time.Second):
+		return false
+	}
+}
+
+// ReleaseVerificationSemaphore releases a verification slot.
+func ReleaseVerificationSemaphore() {
+	select {
+	case <-verificationSemaphore:
+	default:
+	}
+}
+
+// VerifyPasswordWithSemaphore wraps VerifyPassword with semaphore protection.
+// Returns (ok, err) where err may be ErrVerificationTimeout.
+func VerifyPasswordWithSemaphore(password, encoded string) (bool, error) {
+	if !AcquireVerificationSemaphore() {
+		return false, ErrVerificationTimeout
+	}
+	defer ReleaseVerificationSemaphore()
+	return VerifyPassword(password, encoded)
+}
+
+// VerifyAPIKeyWithSemaphore wraps VerifyAPIKey with semaphore protection.
+func VerifyAPIKeyWithSemaphore(plain, phcString string) (bool, error) {
+	if !AcquireVerificationSemaphore() {
+		return false, ErrVerificationTimeout
+	}
+	defer ReleaseVerificationSemaphore()
+	return VerifyAPIKey(plain, phcString)
+}
+
+var ErrVerificationTimeout = errors.New("verification timeout: too many concurrent requests")
+
+// Argon2Params holds the configurable Argon2id parameters for password hashing.
+type Argon2Params struct {
+	Memory      uint32 // KB (default 65536 = 64 MiB)
+	Iterations  uint32 // default 3
+	Parallelism uint8  // default 2 (was 1)
+	KeyLength   uint32 // default 32
+}
+
+// DefaultArgon2Params returns the default Argon2id parameters.
+// m=64MiB t=3 p=2 (floors enforced: m>=16384, t>=1, p>=1)
+func DefaultArgon2Params() Argon2Params {
+	return Argon2Params{
+		Memory:      65536,
+		Iterations:  3,
+		Parallelism: 2,
+		KeyLength:   32,
+	}
+}
+
+// Validate enforces minimum floors on Argon2id parameters.
+func (p *Argon2Params) Validate() error {
+	if p.Memory < 16384 {
+		return fmt.Errorf("argon2 memory must be at least 16384 KB (16 MiB)")
+	}
+	if p.Iterations < 1 {
+		return fmt.Errorf("argon2 iterations must be at least 1")
+	}
+	if p.Parallelism < 1 {
+		return fmt.Errorf("argon2 parallelism must be at least 1")
+	}
+	if p.KeyLength < 16 {
+		return fmt.Errorf("argon2 key length must be at least 16")
+	}
+	return nil
 }
 
 // GenerateAPIKey returns (plaintext, phcString, prefix). Only the phcString is stored.

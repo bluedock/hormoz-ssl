@@ -48,6 +48,9 @@ func mfaTestServer(t *testing.T) (*Server, *store.Store) {
 		CookieSecure:       false,
 		MFAIssuer:          "Hormoz SSL",
 		KeyringSecret:      "a-very-long-test-keyring-secret-for-testing-only!",
+		ArgonMemory:        65536,
+		ArgonIterations:    3,
+		ArgonParallelism:   2,
 	}
 	s := &Server{
 		cfg:      cfg,
@@ -64,7 +67,8 @@ func mfaTestServer(t *testing.T) (*Server, *store.Store) {
 func mfaUser(t *testing.T, s *Server, st *store.Store, username string) mfa.Secret {
 	t.Helper()
 	ctx := t.Context()
-	hash, err := auth.HashPasswordDefault("Qu7vZx!mNp4Kd9")
+	policy := auth.PasswordPolicyFromConfig(s.cfg.MinPasswordLength, s.cfg.RequireUppercase, s.cfg.RequireLowercase, s.cfg.RequireNumbers, s.cfg.RequireSymbols, username, username+"@example.test")
+	hash, err := auth.HashPasswordFromConfig("Qu7vZx!mNp4Kd9", policy, s.cfg.ArgonMemory, s.cfg.ArgonIterations, s.cfg.ArgonParallelism)
 	if err != nil {
 		t.Fatal(err)
 	}
