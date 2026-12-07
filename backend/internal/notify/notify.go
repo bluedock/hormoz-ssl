@@ -59,8 +59,6 @@ func (c Config) Address() string {
 // Sender sends the messages of the platform.
 type Sender struct {
 	cfg Config
-	// send is the function that talks to the server. The test replaces it.
-	send func(addr string, a smtp.Auth, from string, to []string, msg []byte) error
 }
 
 // New builds a sender.
@@ -68,7 +66,7 @@ func New(cfg Config) *Sender {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 20 * time.Second
 	}
-	return &Sender{cfg: cfg, send: smtp.SendMail}
+	return &Sender{cfg: cfg}
 }
 
 // Message is one message of the platform.
@@ -95,30 +93,19 @@ func (s *Sender) Send(ctx context.Context, msg Message) error {
 		return fmt.Errorf("no mail server configured")
 	}
 
-	body := s.build(msg)
+	body, err := s.build(msg)
+	if err != nil {
+		return err
+	}
 	var auth smtp.Auth
 	if s.cfg.Username != "" {
 		auth = smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, s.cfg.Host)
 	}
 
-	// Use context for cancellation
-	var err error
-	done := make(chan error, 1)
-	go func() {
-		done <- s.sendWithTLS(auth, s.cfg.From, msg.To, body)
-	}()
-
-	if ctx != nil {
-		select {
-		case err = <-done:
-		case <-ctx.Done():
-			err = ctx.Err()
-		}
-	} else {
-		err = <-done
+	if ctx == nil {
+		ctx = context.Background()
 	}
-
-	if err != nil {
+	if err := s.send(ctx, auth, s.cfg.From, msg.To, body); err != nil {
 		slog.Error("could not send the message", "error", err, "subject", msg.Subject)
 		return fmt.Errorf("could not send the message: %w", err)
 	}
@@ -126,8 +113,10 @@ func (s *Sender) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-// sendWithTLS sends the email with TLS/StartTLS support
-func (s *Sender) sendWithTLS(auth smtp.Auth, from string, to []string, msg []byte) error {
+// send sends the message with TLS/StartTLS support. Every operation is bound
+// by a deadline derived from the context, so a stalled server cannot hang the
+// caller. The connection is closed on every path.
+func (s *Sender) send(ctx context.Context, auth smtp.Auth, from string, to []string, msg []byte) error {
 	host := s.cfg.Host
 	port := s.cfg.Port
 	if port == "" {
@@ -135,55 +124,69 @@ func (s *Sender) sendWithTLS(auth smtp.Auth, from string, to []string, msg []byt
 	}
 	addr := net.JoinHostPort(host, port)
 
-	// Connect to the server
-	conn, err := net.DialTimeout("tcp", addr, s.cfg.Timeout)
-	if err != nil {
-		return fmt.Errorf("failed to connect to SMTP server: %w", err)
+	deadline := s.cfg.Timeout
+	if dl, ok := ctx.Deadline(); ok {
+		if remain := time.Until(dl); remain < deadline {
+			deadline = remain
+		}
 	}
-	defer conn.Close()
+	if deadline <= 0 {
+		return fmt.Errorf("no time left to send the message")
+	}
+	dialer := &net.Dialer{Timeout: deadline}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("could not connect to the mail server: %w", err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = conn.Close()
+		}
+	}()
+	if err := conn.SetDeadline(time.Now().Add(deadline)); err != nil {
+		return fmt.Errorf("could not set the mail deadline: %w", err)
+	}
 
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
-		return fmt.Errorf("failed to create SMTP client: %w", err)
+		return fmt.Errorf("could not create the mail client: %w", err)
 	}
-	defer client.Quit()
+	defer func() { _ = client.Close() }()
 
-	// Start TLS if requested
-	if s.cfg.StartTLS {
-		tlsConfig := &tls.Config{
-			ServerName:         host,
-			InsecureSkipVerify: false,
-			MinVersion:         tls.VersionTLS12,
-		}
-		if err = client.StartTLS(tlsConfig); err != nil {
-			return fmt.Errorf("failed to start TLS: %w", err)
+	tlsConfig := s.cfg.TLSConfig()
+	if s.cfg.StartTLS && !s.cfg.TLS {
+		if err := client.StartTLS(tlsConfig); err != nil {
+			return fmt.Errorf("could not start TLS: %w", err)
 		}
 	} else if s.cfg.TLS {
-		// Implicit TLS (SMTPS) - upgrade connection immediately
-		tlsConn := tls.Client(conn, &tls.Config{
-			ServerName:         host,
-			InsecureSkipVerify: false,
-			MinVersion:         tls.VersionTLS12,
-		})
+		// Implicit TLS: wrap the socket before the SMTP greeting.
+		tlsConn := tls.Client(conn, tlsConfig)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			return fmt.Errorf("could not complete TLS: %w", err)
+		}
 		client, err = smtp.NewClient(tlsConn, host)
 		if err != nil {
-			return fmt.Errorf("failed to create SMTP client over TLS: %w", err)
+			return fmt.Errorf("could not create the mail client over TLS: %w", err)
 		}
+		defer func() { _ = client.Close() }()
+	} else if !allowsPlaintext(s.cfg) {
+		return fmt.Errorf("the mail server requires TLS")
 	}
 
-	// Authenticate if credentials provided
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if auth != nil {
-		if err = client.Auth(auth); err != nil {
-			return fmt.Errorf("SMTP authentication failed: %w", err)
+		if err := client.Auth(auth); err != nil {
+			return fmt.Errorf("mail authentication failed: %w", err)
 		}
 	}
-
-	// Send the email
-	if err = client.Mail(from); err != nil {
+	if err := client.Mail(from); err != nil {
 		return fmt.Errorf("MAIL FROM failed: %w", err)
 	}
 	for _, addr := range to {
-		if err = client.Rcpt(addr); err != nil {
+		if err := client.Rcpt(addr); err != nil {
 			return fmt.Errorf("RCPT TO failed: %w", err)
 		}
 	}
@@ -191,20 +194,31 @@ func (s *Sender) sendWithTLS(auth smtp.Auth, from string, to []string, msg []byt
 	if err != nil {
 		return fmt.Errorf("DATA failed: %w", err)
 	}
-	_, err = w.Write(msg)
-	if err != nil {
-		return fmt.Errorf("failed to write message body: %w", err)
+	if _, err := w.Write(msg); err != nil {
+		return fmt.Errorf("could not write the message: %w", err)
 	}
-	err = w.Close()
-	if err != nil {
-		return fmt.Errorf("failed to close message body: %w", err)
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("could not finish the message: %w", err)
 	}
-
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return nil
 }
 
-// build builds the message that goes over the wire.
-func (s *Sender) build(msg Message) []byte {
+// allowsPlaintext reports whether an unencrypted connection is permitted.
+func allowsPlaintext(c Config) bool {
+	return c.Host == "localhost" || c.Host == "127.0.0.1" || c.Host == "::1"
+}
+
+// build serializes the message. Header values are checked for CR/LF so that
+// a caller cannot inject extra headers or a second message body.
+func (s *Sender) build(msg Message) ([]byte, error) {
+	for _, v := range append([]string{s.cfg.From, msg.Subject}, msg.To...) {
+		if strings.ContainsAny(v, "\r\n") {
+			return nil, fmt.Errorf("a mail header contains a line break")
+		}
+	}
 	var b strings.Builder
 	b.WriteString("From: " + s.cfg.From + "\r\n")
 	b.WriteString("To: " + strings.Join(msg.To, ", ") + "\r\n")
@@ -214,7 +228,7 @@ func (s *Sender) build(msg Message) []byte {
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
 	b.WriteString("\r\n")
 	b.WriteString(strings.ReplaceAll(msg.Body, "\n", "\r\n"))
-	return []byte(b.String())
+	return []byte(b.String()), nil
 }
 
 // ExpiryWarning is the warning that a certificate ends soon.
@@ -253,8 +267,7 @@ func (w ExpiryWarning) Body() string {
 	return b.String()
 }
 
-// TLSConfig builds the configuration of the secure connection to the
-// server of mail.
+// TLSConfig builds the configuration of the secure connection to the server of mail.
 func (c Config) TLSConfig() *tls.Config {
-	return &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
+	return &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: false}
 }

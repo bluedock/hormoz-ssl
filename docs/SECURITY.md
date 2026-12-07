@@ -231,7 +231,6 @@ The certificate authority is not published on the host.
 - Secrets are never written to the logs. The API logs the request path, the
   status and the duration — never a body, a token or a key.
 - Password reset tokens are sent via email when SMTP is configured; the token
-  is never returned in the API response (except with `HORMOZ_DEV_RESET_TOKEN`).
   Email delivery errors are logged but do not expose the token to the caller.
 
 ## Known gaps

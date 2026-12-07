@@ -616,6 +616,29 @@ func (s *Store) ClaimMFAEnrollmentToken(ctx context.Context, tokenHash string) (
 	return userID, err
 }
 
+// ClaimMFAEnrollmentAndEnable atomically claims the enrollment token and enables MFA.
+func (s *Store) ClaimMFAEnrollmentAndEnable(ctx context.Context, tokenHash, sealed string) (int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var userID int
+	err = tx.QueryRowContext(ctx, `
+		UPDATE mfa_enrollment_tokens SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id`, tokenHash).Scan(&userID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE users SET totp_secret = $1, pending_totp_secret = NULL,
+			mfa_enabled = true, updated_at = now() WHERE id = $2`, sealed, userID); err != nil {
+		return 0, err
+	}
+	return userID, tx.Commit()
+}
+
 // ValidateMFAEnrollmentToken checks if an enrollment token is valid (unused and unexpired)
 // without consuming it. Returns the user ID if valid.
 func (s *Store) ValidateMFAEnrollmentToken(ctx context.Context, tokenHash string) (int, error) {

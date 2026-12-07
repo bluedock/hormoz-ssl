@@ -67,13 +67,6 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Spend one attempt atomically BEFORE verifying the recovery code.
-	// This closes the parallel-guess race.
-	_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
-	if failErr != nil {
-		slog.Warn("failed to record the MFA failure", "error", failErr)
-	}
-
 	u, err := s.store.GetUserByID(r.Context(), challenge.UserID)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
@@ -99,8 +92,10 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 	}
 	if !claimed {
 		s.auditEvent(r, nil, "auth.mfa_recovery", "user", "", "failure", nil)
-		// If max attempts reached, invalidate the challenge now.
-		if invalidate {
+		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
+		if failErr != nil {
+			slog.Warn("failed to record the MFA failure", "error", failErr)
+		} else if invalidate {
 			if invalidated, invErr := s.store.InvalidateMFAChallengeIfMaxed(r.Context(), tokenHash); invErr != nil {
 				slog.Warn("failed to invalidate the MFA challenge", "error", invErr)
 			} else if invalidated {

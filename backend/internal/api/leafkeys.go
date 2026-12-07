@@ -9,9 +9,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log/slog"
-	"math/big"
-
-	"github.com/hormoz-ssl/backend/internal/store"
 )
 
 // storeLeafKey encrypts an issued private key and stores it so that the

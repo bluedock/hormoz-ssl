@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"fmt"
 
 	"github.com/hormoz-ssl/backend/internal/ca"
 )

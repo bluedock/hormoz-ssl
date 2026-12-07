@@ -17,7 +17,6 @@ All notable changes to Hormoz SSL will be documented in this file.
   cannot be persisted.
 - **Password reset:** confirm flow uses an atomic single-use claim and rejects
   inactive users; reset tokens are no longer returned by the API unless
-  `HORMOZ_DEV_RESET_TOKEN=true` (development only); reset tokens are sent via
   email when SMTP is configured; tokens never returned in production responses;
   email errors logged but do not expose tokens.
 - **MFA (V1–V4, S1):**

@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/hormoz-ssl/backend/internal/auth"
@@ -217,5 +216,3 @@ func (s *Server) totpForUser(r *http.Request, userID int) (string, error) {
 	}
 	return string(plain), nil
 }
-
-

@@ -63,11 +63,55 @@ func TestSealDNSNotesEncryptsTheCredential(t *testing.T) {
 	}
 }
 
-// TestRateLimiterUsesAPerAPIKeyBucket tests the old API key rate limiter.
-// This test is disabled because per-API-key rate limiting is now handled
-// in the auth middleware after key verification, not in the IP-based limiter.
-func TestRateLimiterUsesAPerAPIKeyBucket(t *testing.T) {
-	t.Skip("Per-API-key rate limiting moved to auth middleware")
+func TestRateLimitMiddlewareLimitsByClientIP(t *testing.T) {
+	cfg := &config.Config{TrustedProxy: nil}
+	s := &Server{cfg: cfg, limiter: newRateLimiter(1, 3)}
+	h := s.rateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := func() *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+		r.RemoteAddr = "192.0.2.1:1234"
+		return r
+	}
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: expected 200, got %d", i+1, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req())
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after the burst, got %d", rec.Code)
+	}
+}
+
+func TestRateLimitMiddlewareIgnoresUnverifiedAPIKeyHeader(t *testing.T) {
+	cfg := &config.Config{TrustedProxy: nil}
+	s := &Server{cfg: cfg, limiter: newRateLimiter(1, 3)}
+	h := s.rateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := func(key string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/overview", nil)
+		r.RemoteAddr = "192.0.2.1:1234"
+		r.Header.Set("Authorization", "Bearer "+key)
+		return r
+	}
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req("hsk_key_"+string(rune('a'+i))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: expected 200, got %d", i+1, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req("hsk_key_other"))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("rotating an unverified API key must not grant a new bucket, got %d", rec.Code)
+	}
 }
 
 func TestRequestIDMiddlewarePropagatesAndValidates(t *testing.T) {

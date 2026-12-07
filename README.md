@@ -296,7 +296,6 @@ All settings are environment variables, optionally loaded from `.env`.
 | `HORMOZ_ALLOWED_ORIGINS` | *(empty)* | Comma-separated CORS allowlist. Required for browser use across origins. |
 | `HORMOZ_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy CIDRs trusted for client IP. |
 | `HORMOZ_COOKIE_SECURE` | `true` | Set `false` only for plain-HTTP local development. |
-| `HORMOZ_DEV_RESET_TOKEN` | `false` | Exposes password-reset tokens in API responses. **Never enable in production.** |
 
 ### Secrets and sessions
 
@@ -326,7 +325,6 @@ All settings are environment variables, optionally loaded from `.env`.
 | `HORMOZ_REQUIRE_LOWERCASE` | `true` |
 | `HORMOZ_REQUIRE_NUMBERS` | `true` |
 | `HORMOZ_REQUIRE_SYMBOLS` | `true` |
-| `HORMOZ_CHECK_PWNED_PASSWORDS` | `false` |
 
 ### Certificates and renewal
 
@@ -364,7 +362,6 @@ All settings are environment variables, optionally loaded from `.env`.
 | `HORMOZ_OCSP_ISSUER_CERT` | *(empty)* |
 | `HORMOZ_OCSP_ISSUER_KEY` | *(empty)* |
 | `HORMOZ_OCSP_ISSUER_KEY_PASS` | *(empty)* |
-| `HORMOZ_OCSP_NONCE_EXPIRY` | `4h` |
 
 ### Notifications (SMTP)
 
@@ -642,7 +639,6 @@ sudo rm /etc/systemd/system/hormoz-ssl.service
 - **Input handling:** JSON body limits, parameterized SQL, domain/principal
   validation.
 - **Secrets:** never logged; reset tokens are not returned by the API unless
-  `HORMOZ_DEV_RESET_TOKEN=true` (development only).
 - **Headers/CORS:** exact-origin CORS allowlist; set HSTS/CSP consistently at
   the edge (Caddy config in `deployment/caddy/`).
 - **Audit:** authentication, session, MFA, password, certificate and admin

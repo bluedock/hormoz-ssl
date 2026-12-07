@@ -66,22 +66,15 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Spend one attempt atomically BEFORE verifying the code.
-	// This closes the parallel-guess race.
-	_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
-	if failErr != nil {
-		slog.Warn("failed to record the MFA failure", "error", failErr)
-	}
-
-	// The code is checked against the secret of the user. A wrong code
-	// counts as an attempt of the challenge and kills it when the limit is
-	// reached.
+	// Only invalid codes count as failures. Verify first, then record the failure.
 	step, err := mfa.VerifyStep(mfa.Secret(secret), req.Code, time.Now())
 	if err != nil {
 		s.auditEvent(r, nil, "auth.mfa", "user", "", "failure", nil)
 
-		// If max attempts reached, invalidate the challenge now.
-		if invalidate {
+		_, invalidate, failErr := s.store.RecordMFAFailure(r.Context(), tokenHash)
+		if failErr != nil {
+			slog.Warn("failed to record the MFA failure", "error", failErr)
+		} else if invalidate {
 			if invalidated, invErr := s.store.InvalidateMFAChallengeIfMaxed(r.Context(), tokenHash); invErr != nil {
 				slog.Warn("failed to invalidate the MFA challenge", "error", invErr)
 			} else if invalidated {
@@ -271,14 +264,9 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Only consume the enrollment token AFTER successful TOTP verification
-	userID, err = s.store.ClaimMFAEnrollmentToken(r.Context(), tokenHash)
+	userID, err = s.store.ClaimMFAEnrollmentAndEnable(r.Context(), tokenHash, sealed)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_enrollment_token", "the enrollment token is invalid, expired or already used")
-		return
-	}
-	if err := s.store.EnableTOTP(r.Context(), userID, sealed); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "could not enable the second factor")
 		return
 	}
 	s.auditEvent(r, nil, "auth.mfa_enable", "user", "", "success", nil)

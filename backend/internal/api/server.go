@@ -5,7 +5,6 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/x509"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -973,8 +972,6 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-
-
 
 // handleCSPReport receives CSP violation reports.
 func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {
