@@ -412,6 +412,7 @@ func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if affected != 1 {
+		err = fmt.Errorf("reset token claim affected %d rows", affected)
 		writeError(w, http.StatusUnauthorized, "invalid_token", "the reset token is invalid, expired or already used")
 		return
 	}
