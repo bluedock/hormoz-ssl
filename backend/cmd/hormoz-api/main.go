@@ -42,7 +42,7 @@ import (
 
 // The version of the product. The build replaces it with the tag of the
 // release, and a build from the sources keeps it.
-var version = "1.0.0"
+var version = "1.2.0"
 
 // The time of the build. The build replaces it.
 var built = "unknown"

@@ -1,3 +1,87 @@
+## [1.2.0] - 2026-12-09
+
+### Security Hardening & Bug Fixes
+
+- **MFA (V1-V4, S1) Hardening:**
+  - V1: MFA challenge claimed atomically with session write; audit trail preserved
+  - V2: MFA columns moved to new migration (0009); applied migrations guarded
+  - V3: Code step stored on user; replay prevented even with new challenge
+  - V4: Wrong MFA code counts as failed login; locked account refused
+  - S1: Recovery codes replace authenticator when phone lost; enrolment requires password; admin reset of second factor
+
+- **Rate Limiting (G2):**
+  - Hardened client IP extraction, session tracking, and enumeration resistance
+  - Per-API-key bucket (default 100 rps, burst 200) with scopes intersected at creation
+
+- **Security Fixes:**
+  - Password reset: atomic single-use claim, inactive users rejected, tokens not returned in API responses
+  - EAB: Single-use bindings claimed atomically (no TOCTOU)
+  - Keyring: Argon2id derivation with stable salt; PKCS#11 uses encrypt-then-MAC (padding oracle closed)
+  - CRL: Monotonically increasing numbers; missing CA token is error; negative max-age clamped
+  - JWT rotation: HORMOZ_JWT_SECRET_PREVIOUS for one session lifetime
+  - Metrics endpoint gated to private networks or HORMOZ_METRICS_TOKEN
+  - Request IDs on every response (X-Request-ID) with structured logs and audit rows
+  - Security notifications for lockouts and auth/permission denials (throttled)
+  - DNS credentials sealed with keyring before domain notes written
+  - Domain validation: illegal label characters rejected; wildcard/IP literals follow cert policy
+
+- **Database Portability (B1):**
+  - Embedded migrations read from correct directory
+  - SQLite: pure now() function, TIMESTAMP columns, ascending  placeholders
+  - PostgreSQL-only syntax replaced with portable forms
+  - Migration hash manifest + CI guard against changes
+
+- **Bug Fixes:**
+  - Reset token claim rolled back when no row affected
+  - Authentication, MFA, reset, and SMTP bugs repaired
+  - Dead code, unused config, and filler comments removed (C1-C2 cleanup)
+  - Login session persistence, exact route matching, backup passphrase handling
+
+- **Build & CI:**
+  - CGO_ENABLED=0 builds work (build tags + PKCS#11 stub)
+  - build.sh copies frontend/dist into backend/cmd/hormoz-api/dist
+  - Product version wired to 1.2.0 (reported by /metrics and startup log)
+  - Pipeline runs tests on SQLite and PostgreSQL
+
+- **Documentation:**
+  - CHANGELOG.md, README.md, docs/CHANGES.md updated
+  - API.md documents new endpoints (/auth/mfa/recovery, /users/{id}/mfa/reset, recovery codes)
+  - Security audit and architecture reviews documented
+
+### Migration Notes
+
+#### Breaking Changes
+
+1. **Keyring derivation** - Changed from SHA256 to Argon2id (INCOMPATIBLE)
+   - Existing sealed values cannot be decrypted with new derivation
+   - Options: Re-seal all secrets, use MigratingSealer fallback, or use PKCS#11
+
+2. **JWT token format** - Now includes \sid\ (session ID) claim
+
+3. **Password hashing** - Updated Argon2id parameters
+
+4. **Session management** - Requires database migration for \sessions\ table (auto-applied)
+
+5. **Database migrations** - New tables: \sessions\, \mfa_challenges\, \mfa_enrollment_tokens\, \mfa_recovery_codes\
+
+#### Keyring Migration
+
+The keyring key derivation changed from SHA256 to Argon2id. This is a **breaking change** for existing deployments:
+
+\\\ash
+# Option 1: Re-seal all secrets (recommended for new deployments)
+# Option 2: Use fallback in MigratingSealer (add software backend as fallback)
+# Option 3: Set HORMOZ_KEYRING_BACKEND=pkcs11 with hardware token
+\\\
+
+For existing deployments, the \MigratingSealer\ can be configured with both backends to decrypt old values while sealing new ones with Argon2id.
+
+#### Database
+
+- SQLite: Auto-migrates on first run
+- PostgreSQL: Auto-migrates on first run
+- New migrations: 0008-0011 for MFA hardening and recovery codes
+
 # Changelog
 
 All notable changes to Hormoz SSL will be documented in this file.
@@ -176,3 +260,4 @@ backends to decrypt old values while sealing new ones with Argon2id.
 - [ ] Configure security.txt contact information
 - [ ] Test session revocation on password/MFA change
 - [ ] Verify audit log completeness
+
