@@ -3,7 +3,7 @@
 **Date:** 2026-12-02  
 **Repository:** https://github.com/bluedock/hormoz-ssl  
 **Reviewer:** Application Security Engineer  
-**Scope:** All REST API endpoints — authentication, authorization, IDOR, injection, XSS, CSRF, SSRF, path traversal, command injection, file uploads, deserialization, resource consumption  
+**Scope:** All REST API endpoints  -  authentication, authorization, IDOR, injection, XSS, CSRF, SSRF, path traversal, command injection, file uploads, deserialization, resource consumption  
 **Status:** Deep review complete
 
 > This document is the record of the review of 2026-12-02 and keeps its
@@ -22,7 +22,7 @@ The codebase demonstrates good security awareness: parameterized SQL queries, `h
 
 ## 1. Authentication
 
-### Finding 1.1 — High: No authentication bypass, but session fixation possible on login
+### Finding 1.1  -  High: No authentication bypass, but session fixation possible on login
 
 **Files:** `backend/internal/api/handlers_auth.go` (handleLogin), `backend/internal/store/queries.go` (CreateSession)
 
@@ -33,25 +33,25 @@ On successful login, a new session is created via `CreateSession`. After our P1.
 
 ---
 
-### Finding 1.2 — High: API key authentication uses prefix lookup with Argon2id verification
+### Finding 1.2  -  High: API key authentication uses prefix lookup with Argon2id verification
 
 **Files:** `backend/internal/api/server.go` (authenticate), `backend/internal/store/queries.go` (LookupAPIKeyByPrefix), `backend/internal/auth/auth.go` (VerifyAPIKey)
 
 **Technical Explanation:**  
-API keys are looked up by prefix (`tok[:12]`), then each candidate's Argon2id PHC string is verified against the presented key using constant-time comparison. This is a secure design — the full key hash is never compared directly, and the prefix limits the number of candidates.
+API keys are looked up by prefix (`tok[:12]`), then each candidate's Argon2id PHC string is verified against the presented key using constant-time comparison. This is a secure design  -  the full key hash is never compared directly, and the prefix limits the number of candidates.
 
 **Status:** Fixed in Phase 1 (P1.1). SHA-256 replaced with Argon2id PHC format.
 
 ---
 
-### Finding 1.3 — Medium: JWT session TTL default is 12 hours
+### Finding 1.3  -  Medium: JWT session TTL default is 12 hours
 
 **Files:** `backend/internal/config/config.go` (line 129: `SessionTTL: envDuration("HORMOZ_SESSION_TTL", 12*time.Hour)`)
 
 **Technical Explanation:**  
 A stolen JWT remains valid for up to 12 hours. For a CA platform, this is a significant exposure window.
 
-**Status:** Fixed in Phase 2 (P2.2 context — but TTL default not yet changed). Recommend reducing to 1 hour.
+**Status:** Fixed in Phase 2 (P2.2 context  -  but TTL default not yet changed). Recommend reducing to 1 hour.
 
 **Remediation:**  
 - Change default `HORMOZ_SESSION_TTL` to `1*time.Hour`.
@@ -63,7 +63,7 @@ A stolen JWT remains valid for up to 12 hours. For a CA platform, this is a sign
 
 ---
 
-### Finding 1.4 — Medium: JWT stored in localStorage (frontend)
+### Finding 1.4  -  Medium: JWT stored in localStorage (frontend)
 
 **Files:** `frontend/src/lib/api.ts` (line 15: `localStorage.setItem("hormoz.token", t)`), `frontend/src/pages/Login.tsx` (line 29: `setToken(res.access_token)`)
 
@@ -83,7 +83,7 @@ The JWT is stored in `localStorage`, accessible to any JavaScript on the page. X
 
 ## 2. Authorization
 
-### Finding 2.1 — High: Role-based access control enforced on every sensitive endpoint
+### Finding 2.1  -  High: Role-based access control enforced on every sensitive endpoint
 
 **Files:** `backend/internal/api/server.go` (auth middleware, lines 283-300), `backend/internal/api/handlers_misc.go` (handleUpdateUser)
 
@@ -101,7 +101,7 @@ Role permissions are loaded from the database on every request (`RolePermissions
 
 ---
 
-### Finding 2.2 — Medium: IDOR possible on certificate/domain/user resources
+### Finding 2.2  -  Medium: IDOR possible on certificate/domain/user resources
 
 **Files:** `backend/internal/api/handlers_certs.go` (handleGetCertificate, handleDownloadCertificate), `backend/internal/api/handlers_misc.go` (handleGetDomain, handleUpdateUser, handleDeleteUser)
 
@@ -122,12 +122,12 @@ A user with `viewer` role can enumerate all certificates by iterating IDs, inclu
 
 ---
 
-### Finding 2.3 — Medium: API key scopes not checked at the endpoint level
+### Finding 2.3  -  Medium: API key scopes not checked at the endpoint level
 
 **Files:** `backend/internal/api/server.go` (authenticate returns `Principal.Scopes`), `backend/internal/store/queries.go` (LookupAPIKeyByPrefix returns scopes)
 
 **Technical Explanation:**  
-API keys have scopes stored in the database (`api_keys.scopes` JSONB). The `authenticate` function returns scopes in the `Principal`, but individual handlers don't check specific scopes — they rely on the role-based permission check in `s.auth()`. The scopes are effectively unused for authorization.
+API keys have scopes stored in the database (`api_keys.scopes` JSONB). The `authenticate` function returns scopes in the `Principal`, but individual handlers don't check specific scopes  -  they rely on the role-based permission check in `s.auth()`. The scopes are effectively unused for authorization.
 
 **Exploitation Scenario:**  
 An API key with limited scopes (e.g., `certificates.read` only) could potentially access write endpoints if the role check passes (since the role check uses the user's role, not the key's scopes).
@@ -144,7 +144,7 @@ An API key with limited scopes (e.g., `certificates.read` only) could potentiall
 
 ## 3. Injection
 
-### Finding 3.1 — Low: SQL injection prevented via parameterized queries
+### Finding 3.1  -  Low: SQL injection prevented via parameterized queries
 
 **Files:** `backend/internal/store/queries.go` (all queries use `$1`, `$2` placeholders), `backend/internal/store/store.go` (Migrate uses `?` for SQLite, `$1` for PostgreSQL)
 
@@ -155,7 +155,7 @@ All database queries use parameterized queries with `database/sql`. The `ListCer
 
 ---
 
-### Finding 3.2 — Low: No command injection risk
+### Finding 3.2  -  Low: No command injection risk
 
 **Files:** `backend/internal/` (no `os/exec` usage found in API handlers)
 
@@ -166,7 +166,7 @@ The API does not execute shell commands. No `os/exec`, `exec.Command`, or shell 
 
 ---
 
-### Finding 3.3 — Low: No unsafe deserialization
+### Finding 3.3  -  Low: No unsafe deserialization
 
 **Files:** `backend/internal/api/server.go` (decodeJSON uses `json.Decoder` with `DisallowUnknownFields`), `backend/internal/api/openapi.go` (static YAML string)
 
@@ -179,7 +179,7 @@ JSON decoding uses `encoding/json` with `DisallowUnknownFields: true` and `http.
 
 ## 4. XSS (Cross-Site Scripting)
 
-### Finding 4.1 — Medium: Frontend stores JWT in localStorage (XSS → token theft)
+### Finding 4.1  -  Medium: Frontend stores JWT in localStorage (XSS → token theft)
 
 **Files:** `frontend/src/lib/api.ts` (line 15), `frontend/src/pages/Login.tsx`
 
@@ -188,14 +188,14 @@ The JWT is stored in `localStorage`. Any XSS vulnerability in the frontend (or a
 
 **Remediation:**  
 - Migrate to `HttpOnly`, `SameSite=Strict`, `Secure` cookies.
-- Implement Content Security Policy (already done — CSP with nonces).
+- Implement Content Security Policy (already done  -  CSP with nonces).
 
 **Verification:**  
 - Confirm token is not accessible via JavaScript after migration to cookies.
 
 ---
 
-### Finding 4.2 — Medium: CSP is strong but has unsafe-inline for styles
+### Finding 4.2  -  Medium: CSP is strong but has unsafe-inline for styles
 
 **Files:** `backend/internal/api/server.go` (buildCSP, lines 380-394)
 
@@ -213,7 +213,7 @@ The CSP includes `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`
 
 ## 5. CSRF (Cross-Site Request Forgery)
 
-### Finding 5.1 — Medium: No CSRF protection on state-changing endpoints
+### Finding 5.1  -  Medium: No CSRF protection on state-changing endpoints
 
 **Files:** `backend/internal/api/server.go` (cors middleware, lines 413-429), `backend/internal/api/handlers_auth.go` (login, password change)
 
@@ -234,7 +234,7 @@ The CORS middleware allows credentials (`Access-Control-Allow-Credentials: true`
 
 ## 6. SSRF (Server-Side Request Forgery)
 
-### Finding 6.1 — Medium: ACME proxy forwards to user-controlled upstream
+### Finding 6.1  -  Medium: ACME proxy forwards to user-controlled upstream
 
 **Files:** `backend/internal/api/acme_proxy.go` (handle function, line 82: `target := p.upstream + r.URL.Path`)
 
@@ -255,7 +255,7 @@ If `HORMOZ_STEP_CA_URL` can be set to an internal URL (e.g., `http://169.254.169
 
 ## 7. Path Traversal
 
-### Finding 7.1 — Low: No file path manipulation in API handlers
+### Finding 7.1  -  Low: No file path manipulation in API handlers
 
 **Files:** `backend/internal/api/server.go` (Handler serves embedded frontend via `http.FileServer(http.FS(s.frontendFS))`)
 
@@ -268,7 +268,7 @@ The frontend is served from an embedded filesystem (`embed.FS`), which is not su
 
 ## 8. Unsafe File Uploads
 
-### Finding 8.1 — Low: No file upload functionality
+### Finding 8.1  -  Low: No file upload functionality
 
 **Files:** `backend/internal/api/` (no multipart/form-data handling found)
 
@@ -281,7 +281,7 @@ The API does not accept file uploads. All request bodies are JSON with `http.Max
 
 ## 9. Excessive Resource Consumption
 
-### Finding 9.1 — Medium: Rate limiter is in-memory only (not effective in multi-instance)
+### Finding 9.1  -  Medium: Rate limiter is in-memory only (not effective in multi-instance)
 
 **Files:** `backend/internal/api/server.go` (rateLimiter struct, lines 543-685)
 
@@ -300,7 +300,7 @@ In a multi-instance deployment behind a load balancer, an attacker can send N× 
 
 ---
 
-### Finding 9.2 — Medium: Request body limit is 1MB (reasonable)
+### Finding 9.2  -  Medium: Request body limit is 1MB (reasonable)
 
 **Files:** `backend/internal/api/server.go` (decodeJSON, line 505: `http.MaxBytesReader(nil, r.Body, 1<<20)`)
 
@@ -311,7 +311,7 @@ All JSON request bodies are limited to 1MB via `http.MaxBytesReader`. This preve
 
 ---
 
-### Finding 9.3 — Medium: Transparency log returns all entries (up to 1000)
+### Finding 9.3  -  Medium: Transparency log returns all entries (up to 1000)
 
 **Files:** `backend/internal/api/transparency.go` (handleTransparencyLog, line 37: `ListTransparencyEntries(ctx, 1000)`)
 
@@ -327,7 +327,7 @@ The transparency log endpoint returns up to 1000 entries at once. With large dat
 
 ---
 
-### Finding 9.4 — Medium: Certificate listing has pagination but no max result enforcement at DB level
+### Finding 9.4  -  Medium: Certificate listing has pagination but no max result enforcement at DB level
 
 **Files:** `backend/internal/store/queries.go` (ListCertificates, lines 511-516: limit clamped to 1-1000)
 
@@ -340,7 +340,7 @@ Certificate listing clamps limit to 1-1000, which is reasonable. The `ListTransp
 
 ## 10. Error Handling
 
-### Finding 10.1 — Medium: Raw error strings may leak internal details
+### Finding 10.1  -  Medium: Raw error strings may leak internal details
 
 **Files:** `backend/internal/api/handlers_auth.go`, `backend/internal/api/handlers_misc.go`, `backend/internal/api/acme_proxy.go`
 
@@ -363,7 +363,7 @@ Database errors reveal table names, column names, or connection details. ACME er
 
 ---
 
-### Finding 10.2 — Low: Stack traces not returned to clients
+### Finding 10.2  -  Low: Stack traces not returned to clients
 
 **Files:** `backend/internal/api/server.go` (recoverer, lines 447-457)
 
@@ -376,7 +376,7 @@ The recoverer middleware catches panics and returns a generic `500 internal_erro
 
 ## 11. CORS Policies
 
-### Finding 11.1 — Medium: CORS reflects arbitrary origins from AllowedOrigins list
+### Finding 11.1  -  Medium: CORS reflects arbitrary origins from AllowedOrigins list
 
 **Files:** `backend/internal/api/server.go` (cors middleware, originAllowed, lines 413-445)
 
@@ -394,7 +394,7 @@ The CORS middleware reflects the `Origin` header as `Access-Control-Allow-Origin
 
 ## 12. Cookie Configuration
 
-### Finding 12.1 — Medium: JWT stored in localStorage (no cookies used)
+### Finding 12.1  -  Medium: JWT stored in localStorage (no cookies used)
 
 **Files:** `frontend/src/lib/api.ts`
 
@@ -412,14 +412,14 @@ No cookies are used for authentication. The JWT is stored in `localStorage` and 
 
 ## 13. API Abuse Protection
 
-### Finding 13.1 — Medium: Rate limiting exists but is in-memory
+### Finding 13.1  -  Medium: Rate limiting exists but is in-memory
 
 **Files:** `backend/internal/api/server.go` (rateLimiter)
 
 **Technical Explanation:**  
 Rate limiting is implemented with per-endpoint limits (login: 5 RPS/10 burst, MFA verify: 10 RPS/20 burst, password: 3 RPS/5 burst). However, it's in-memory only.
 
-**Status:** Fixed in Phase 2 (P2.4 context — distributed rate limiter not yet implemented).
+**Status:** Fixed in Phase 2 (P2.4 context  -  distributed rate limiter not yet implemented).
 
 **Remediation:**  
 - Replace with Redis-backed distributed rate limiter.
@@ -430,7 +430,7 @@ Rate limiting is implemented with per-endpoint limits (login: 5 RPS/10 burst, MF
 
 ---
 
-### Finding 13.2 — Low: Login endpoint has rate limiting (5 RPS, 10 burst)
+### Finding 13.2  -  Low: Login endpoint has rate limiting (5 RPS, 10 burst)
 
 **Files:** `backend/internal/api/server.go` (rateLimiter endpointLimits, line 574)
 
@@ -441,7 +441,7 @@ The login endpoint has specific rate limits (5 RPS, 10 burst), which protects ag
 
 ---
 
-### Finding 13.3 — Medium: No API abuse protection for certificate issuance
+### Finding 13.3  -  Medium: No API abuse protection for certificate issuance
 
 **Files:** `backend/internal/api/server.go` (rateLimiter endpointLimits, line 579: certificates 30 RPS/60 burst)
 
@@ -459,7 +459,7 @@ Certificate issuance has rate limits (30 RPS/60 burst), but there is no per-doma
 
 ## 14. Secure Headers
 
-### Finding 14.1 — Low: Comprehensive security headers implemented
+### Finding 14.1  -  Low: Comprehensive security headers implemented
 
 **Files:** `backend/internal/api/server.go` (securityHeaders, lines 351-368)
 
@@ -479,14 +479,14 @@ The security headers middleware sets:
 
 ---
 
-### Finding 14.2 — Low: No `X-XSS-Protection` header (deprecated, not needed)
+### Finding 14.2  -  Low: No `X-XSS-Protection` header (deprecated, not needed)
 
 **Files:** `backend/internal/api/server.go` (securityHeaders)
 
 **Technical Explanation:**  
 `X-XSS-Protection` is not set. This header is deprecated and not needed with modern CSP.
 
-**Assessment:** Not a finding — header is deprecated.
+**Assessment:** Not a finding  -  header is deprecated.
 
 ---
 

@@ -1,4 +1,4 @@
-# PKI and Certificate Authority — Deep Security Review
+# PKI and Certificate Authority  -  Deep Security Review
 
 **Date:** 2026-12-02  
 **Repository:** https://github.com/bluedock/hormoz-ssl  
@@ -14,7 +14,7 @@
 
 ## Executive Summary
 
-Hormoz SSL is **not** itself a Certificate Authority in the cryptographic sense — it does not generate root/intermediate CA keys, sign CSRs, or run a CA process. Instead, it is an **ACME client/management layer** that talks to an external step-ca instance (or another ACME-compatible CA) over the ACME protocol (RFC 8555). The platform:
+Hormoz SSL is **not** itself a Certificate Authority in the cryptographic sense  -  it does not generate root/intermediate CA keys, sign CSRs, or run a CA process. Instead, it is an **ACME client/management layer** that talks to an external step-ca instance (or another ACME-compatible CA) over the ACME protocol (RFC 8555). The platform:
 
 1. Provisions ACME accounts through the external CA
 2. Creates ACME orders and handles challenges (HTTP-01, DNS-01, TLS-ALPN-01 via the step-ca client)
@@ -30,7 +30,7 @@ This architecture creates several important architectural and security implicati
 
 ## 1. Root CA Management
 
-### Finding 1.1 — Critical: Root CA private keys are present on the API server filesystem
+### Finding 1.1  -  Critical: Root CA private keys are present on the API server filesystem
 
 **Files:** `ca/offline-root/root_ca_key.pem`, `ca/offline-root/root.pass`, `ca/step-ca/secrets/passwords/admin`, `ca/step-ca/secrets/passwords/passwd`
 
@@ -38,7 +38,7 @@ This architecture creates several important architectural and security implicati
 The repository contains offline Root CA private keys and their passwords committed to the repository (or present on the server filesystem at `ca/offline-root/`). The `ca/init-root.sh` script generates the root CA, and `ca/init-stepca.sh` initializes step-ca with these keys. The Root CA private key and password are present unencrypted or weakly protected on the same filesystem that runs the API.
 
 **Exploitation Scenario:**  
-An attacker who gains read access to the server filesystem (via backup theft, container escape, or compromised application user) obtains the Root CA private key and can issue arbitrary certificates trusted by any system that installs the Hormoz SSL Root CA — effectively becoming a rogue CA for the entire private PKI.
+An attacker who gains read access to the server filesystem (via backup theft, container escape, or compromised application user) obtains the Root CA private key and can issue arbitrary certificates trusted by any system that installs the Hormoz SSL Root CA  -  effectively becoming a rogue CA for the entire private PKI.
 
 **Remediation:**  
 - Root CA private keys MUST be stored offline (air-gapped HSM or encrypted offline storage), never on the API server.
@@ -51,7 +51,7 @@ An attacker who gains read access to the server filesystem (via backup theft, co
 
 ---
 
-### Finding 1.2 — Critical: Root CA and Intermediate CA keys and passwords stored in plaintext
+### Finding 1.2  -  Critical: Root CA and Intermediate CA keys and passwords stored in plaintext
 
 **Files:** `ca/step-ca/secrets/passwords/admin`, `ca/step-ca/secrets/passwords/passwd`, `ca/step-ca/secrets/intermediate_ca_key`, `ca/revocation/intermediate_ca_key`, `ca/secrets/intermediate.pass`, `ca/secrets/stepca-intermediate.pass`, `ca/secrets/stepca.pass`
 
@@ -67,14 +67,14 @@ Filesystem compromise → Intermediate CA signing key theft → attacker can sig
 - Restrict file permissions to `0600` owned by the CA service user only (currently unclear if this is enforced).
 
 **Verification:**  
-- `stat -c '%a %U %G' ca/step-ca/secrets/intermediate_ca_key` — should be `0600 root root` or more restrictive.
+- `stat -c '%a %U %G' ca/step-ca/secrets/intermediate_ca_key`  -  should be `0600 root root` or more restrictive.
 - Confirm no CA private keys or passwords are committed to git.
 
 ---
 
 ## 2. Intermediate CA Management
 
-### Finding 2.1 — High: Intermediate CA signing key is online and used for both certificate re-signing and CRL/OCSP
+### Finding 2.1  -  High: Intermediate CA signing key is online and used for both certificate re-signing and CRL/OCSP
 
 **Files:** `backend/cmd/hormoz-api/main.go` (lines 69-98), `backend/internal/api/server.go` (crlIssuer, crlKey fields), `backend/internal/api/resign.go` (resignIssued)
 
@@ -102,7 +102,7 @@ Process memory dump or key extraction → attacker obtains the Intermediate CA s
 
 ## 3. Certificate Signing
 
-### Finding 3.1 — High: Certificate re-signing bypasses the original CA's constraints
+### Finding 3.1  -  High: Certificate re-signing bypasses the original CA's constraints
 
 **Files:** `backend/internal/api/resign.go` (resignLeaf, resignIssued), `backend/internal/api/handlers_certs.go` (handleIssueCertificate line 148-149)
 
@@ -128,7 +128,7 @@ If the external CA issues a certificate with dangerous extensions (e.g., `IsCA: 
 
 ---
 
-### Finding 3.2 — Medium: Certificate serial numbers are not independently generated
+### Finding 3.2  -  Medium: Certificate serial numbers are not independently generated
 
 **Files:** `backend/internal/api/resign.go` (line 46: `SerialNumber: leaf.SerialNumber`), `backend/internal/api/handlers_certs.go` (line 169: `SerialHex: fmt.Sprintf("%x", cert.SerialNumber)`)
 
@@ -150,7 +150,7 @@ If the external CA has weak serial number generation (predictable or duplicate s
 
 ## 4. Certificate Issuance Policies
 
-### Finding 4.1 — Medium: Profiles are predefined but not enforced per-user/per-role
+### Finding 4.1  -  Medium: Profiles are predefined but not enforced per-user/per-role
 
 **Files:** `backend/internal/ca/profiles.go` (profiles list), `backend/internal/api/handlers_certs.go` (line 42-51: profile selection)
 
@@ -170,12 +170,12 @@ A user with `viewer` role (who should only read certificates) could potentially 
 
 ---
 
-### Finding 4.2 — High: Wildcard certificate issuance requires `AllowWildcards` but no per-domain authorization
+### Finding 4.2  -  High: Wildcard certificate issuance requires `AllowWildcards` but no per-domain authorization
 
 **Files:** `backend/internal/config/config.go` (line 146: `AllowWildcards`), `backend/internal/ca/util.go` (line 33-35: wildcard validation), `backend/internal/api/handlers_certs.go` (line 57: `NormalizeIdentifiers`)
 
 **Technical Explanation:**  
-Wildcard issuance is controlled by a single global boolean `HORMOZ_ALLOW_WILDCARDS`. If enabled, any authenticated user with `certificates.issue` can request wildcard certificates for any domain. There is no per-domain ownership check — a user could request `*.example.com` without owning or being authorized for `example.com`.
+Wildcard issuance is controlled by a single global boolean `HORMOZ_ALLOW_WILDCARDS`. If enabled, any authenticated user with `certificates.issue` can request wildcard certificates for any domain. There is no per-domain ownership check  -  a user could request `*.example.com` without owning or being authorized for `example.com`.
 
 **Exploitation Scenario:**  
 A malicious user requests `*.internal.company.com` wildcard, obtains a valid certificate, and uses it for MITM attacks against internal services.
@@ -193,12 +193,12 @@ A malicious user requests `*.internal.company.com` wildcard, obtains a valid cer
 
 ## 5. Certificate Expiration
 
-### Finding 5.1 — Medium: Default certificate duration is 90 days with no maximum limit
+### Finding 5.1  -  Medium: Default certificate duration is 90 days with no maximum limit
 
-**Files:** `backend/internal/config/config.go` (line 144: `HORMOZ_CERT_DURATION` default 2160h = 90 days), `backend/internal/api/handlers_certs.go` (issueRequest.DurationDays not used in issue handler — always uses config default)
+**Files:** `backend/internal/config/config.go` (line 144: `HORMOZ_CERT_DURATION` default 2160h = 90 days), `backend/internal/api/handlers_certs.go` (issueRequest.DurationDays not used in issue handler  -  always uses config default)
 
 **Technical Explanation:**  
-The certificate duration is configured globally via `HORMOZ_CERT_DURATION` (default 90 days). The `issueRequest.DurationDays` field is defined but **not used** in `handleIssueCertificate` — the duration is always taken from the CA's response, not from the request.
+The certificate duration is configured globally via `HORMOZ_CERT_DURATION` (default 90 days). The `issueRequest.DurationDays` field is defined but **not used** in `handleIssueCertificate`  -  the duration is always taken from the CA's response, not from the request.
 
 **Exploitation Scenario:**  
 Certificates valid for 90 days increase the window of opportunity if a certificate is compromised. There is no way to enforce shorter lifetimes for high-risk certificates.
@@ -215,14 +215,14 @@ Certificates valid for 90 days increase the window of opportunity if a certifica
 
 ## 6. Certificate Revocation
 
-### Finding 6.1 — High: Revocation depends on external CA authorization validity
+### Finding 6.1  -  High: Revocation depends on external CA authorization validity
 
 **Files:** `backend/internal/api/handlers_certs.go` (lines 326-373: handleRevokeCertificate), `backend/internal/ca/client.go` (lines 269-289: RevokeCertificate, RevokeCertificateWithKey)
 
 **Technical Explanation:**  
 Revocation via the ACME CA (step-ca) uses either:
-1. The certificate private key (stored encrypted in `issued_keys`) — preferred per RFC 8555
-2. The ACME account key — only accepted while the issuing authorization is still valid
+1. The certificate private key (stored encrypted in `issued_keys`)  -  preferred per RFC 8555
+2. The ACME account key  -  only accepted while the issuing authorization is still valid
 
 The code comments acknowledge that step-ca only accepts account-key revocation "while the issuing authorization is still valid." After the authorization expires, certificate-key revocation must be used. The code attempts certificate-key revocation first, falls back to account-key, and records the result locally even if the CA rejects it.
 
@@ -235,12 +235,12 @@ If the certificate private key is not stored (e.g., the certificate was issued b
 - Alert operators when `revoked_in_ca` is `false`.
 
 **Verification:**  
-- Confirm `storeLeafKey` is called for every issued certificate (line 211 in handlers_certs.go — yes).
+- Confirm `storeLeafKey` is called for every issued certificate (line 211 in handlers_certs.go  -  yes).
 - Confirm revocation failure is surfaced to the operator (yes, via `revoked_in_ca` field and audit log).
 
 ---
 
-### Finding 6.2 — Medium: CRL signing key is the same as certificate re-signing key
+### Finding 6.2  -  Medium: CRL signing key is the same as certificate re-signing key
 
 **Files:** `backend/internal/api/crl_generator.go`, `backend/internal/api/crl.go`, `backend/internal/crl/generator.go` (StepGenerator)
 
@@ -255,13 +255,13 @@ CRL signing key compromise → attacker can issue fraudulent CRLs that mark vali
 - Store CRL signing key in HSM/PKCS#11.
 
 **Verification:**  
-- Confirm CRL signing key is separate from certificate signing key (currently not — both use `crlIssuer`/`crlKey`).
+- Confirm CRL signing key is separate from certificate signing key (currently not  -  both use `crlIssuer`/`crlKey`).
 
 ---
 
 ## 7. OCSP Support
 
-### Finding 7.1 — High: OCSP responder uses the same key as certificate signing and CRL
+### Finding 7.1  -  High: OCSP responder uses the same key as certificate signing and CRL
 
 **Files:** `backend/internal/api/ocsp.go` (buildOCSPResponse, handleOCSP), `backend/internal/api/ocsp_hash.go` (hashResponse, sha256Sum, issuerHashes)
 
@@ -272,7 +272,7 @@ The OCSP responder:
 3. Determines status (good/revoked/unknown)
 4. Signs the response with `issuer`/`key` from `s.ocspIssuer()` (same Intermediate CA key)
 
-The OCSP response uses `ocsp.KeyCompromise` as the default revocation reason, then overrides with the mapped reason code. The response is signed with `ocsp.CreateResponse(issuer, issuer, template, key)` — note the issuer is passed twice (as both issuer and certificate), which is correct for self-signed or when the signer IS the issuer.
+The OCSP response uses `ocsp.KeyCompromise` as the default revocation reason, then overrides with the mapped reason code. The response is signed with `ocsp.CreateResponse(issuer, issuer, template, key)`  -  note the issuer is passed twice (as both issuer and certificate), which is correct for self-signed or when the signer IS the issuer.
 
 **Exploitation Scenario:**  
 OCSP signing key compromise → attacker can sign fraudulent OCSP responses marking revoked certificates as "good" or valid certificates as "revoked."
@@ -288,7 +288,7 @@ OCSP signing key compromise → attacker can sign fraudulent OCSP responses mark
 
 ## 8. Private Key Protection
 
-### Finding 8.1 — Critical: Leaf private keys are stored encrypted with a key derived from a single environment secret
+### Finding 8.1  -  Critical: Leaf private keys are stored encrypted with a key derived from a single environment secret
 
 **Files:** `backend/internal/api/handlers_certs.go` (line 211: `s.storeLeafKey`), `backend/internal/crypto/keyring.go` (AES-256-GCM with Argon2id), `backend/internal/crypto/backend.go` (deriveKey with fixed salt)
 
@@ -309,7 +309,7 @@ Leaf private keys are encrypted with AES-256-GCM using a key derived from `HORMO
 
 ---
 
-### Finding 8.2 — High: ACME account keys (JWK) are stored in the database
+### Finding 8.2  -  High: ACME account keys (JWK) are stored in the database
 
 **Files:** `database/migrations/0001_init.sql` (line 70: `jwk JSONB NOT NULL`), `backend/internal/store/queries.go` (CreateACMEAccount, GetACMEAccount)
 
@@ -324,18 +324,18 @@ Database compromise → all ACME account private keys exposed → attacker can i
 - Store ACME account keys in HSM/PKCS#11.
 
 **Verification:**  
-- Confirm `jwk` column is encrypted (currently plaintext JSONB — **not encrypted**).
+- Confirm `jwk` column is encrypted (currently plaintext JSONB  -  **not encrypted**).
 
 ---
 
 ## 9. Certificate Chain Validation
 
-### Finding 9.1 — Medium: No certificate chain validation on import
+### Finding 9.1  -  Medium: No certificate chain validation on import
 
 **Files:** `backend/internal/api/handlers_certs.go` (handleIssueCertificate), `backend/internal/ca/client.go` (ParseCertificate)
 
 **Technical Explanation:**  
-When certificates are issued via ACME, the chain comes from the CA. When certificates are imported (source: "import"), there is no chain validation — the imported certificate is stored as-is without verifying it chains to a trusted root.
+When certificates are issued via ACME, the chain comes from the CA. When certificates are imported (source: "import"), there is no chain validation  -  the imported certificate is stored as-is without verifying it chains to a trusted root.
 
 **Exploitation Scenario:**  
 An attacker imports a self-signed certificate claiming to be for a trusted domain, and it is accepted without chain validation.
@@ -351,7 +351,7 @@ An attacker imports a self-signed certificate claiming to be for a trusted domai
 
 ## 10. Key Usage and Extended Key Usage
 
-### Finding 10.1 — Medium: Profile EKU assignments may be overly permissive
+### Finding 10.1  -  Medium: Profile EKU assignments may be overly permissive
 
 **Files:** `backend/internal/ca/profiles.go` (profiles), `backend/internal/api/resign.go` (keyUsageOf, extKeyUsageOf)
 
@@ -366,13 +366,13 @@ A server certificate with ClientAuth EKU is used to authenticate as a client to 
 - Document the intended use of each profile.
 
 **Verification:**  
-- Confirm `tlsserver` profile includes `ClientAuth` (yes, line 50) — consider whether this is intentional.
+- Confirm `tlsserver` profile includes `ClientAuth` (yes, line 50)  -  consider whether this is intentional.
 
 ---
 
 ## 11. Subject Alternative Name Validation
 
-### Finding 11.1 — High: Domain validation is syntactic only — no ownership verification
+### Finding 11.1  -  High: Domain validation is syntactic only  -  no ownership verification
 
 **Files:** `backend/internal/ca/util.go` (ValidateDomainName, NormalizeIdentifiers), `backend/internal/api/handlers_certs.go` (line 57: NormalizeIdentifiers called, but no ownership check)
 
@@ -387,13 +387,13 @@ A user requests a certificate for `example.com` without owning it. If the ACME c
 - Check domain authorization before issuing.
 
 **Verification:**  
-- Confirm no domain ownership check exists before certificate issuance (currently none — only ACME challenge validation).
+- Confirm no domain ownership check exists before certificate issuance (currently none  -  only ACME challenge validation).
 
 ---
 
 ## 12. Domain Ownership Validation
 
-### Finding 12.1 — High: DNS-01 challenge credentials are stored in plaintext
+### Finding 12.1  -  High: DNS-01 challenge credentials are stored in plaintext
 
 **Files:** `database/migrations/0001_init.sql` (line 56: `dns_credentials BYTEA`), `backend/internal/api/dns_provider.go` (DNS provider credentials)
 
@@ -408,13 +408,13 @@ Database compromise → DNS provider credentials exposed → attacker can create
 - Rotate DNS credentials regularly.
 
 **Verification:**  
-- Confirm `dns_credentials` are encrypted (currently unclear — need to verify in dns_provider.go).
+- Confirm `dns_credentials` are encrypted (currently unclear  -  need to verify in dns_provider.go).
 
 ---
 
 ## 13. DNS Challenge Abuse
 
-### Finding 13.1 — Medium: DNS-01 challenge has no rate limiting per domain
+### Finding 13.1  -  Medium: DNS-01 challenge has no rate limiting per domain
 
 **Files:** `backend/internal/api/challenge_dns.go`, `backend/internal/api/challenge.go`
 
@@ -435,7 +435,7 @@ An attacker floods DNS challenge requests for a target domain, potentially causi
 
 ## 14. Challenge Token and Credential Leakage
 
-### Finding 14.1 — Medium: Error messages may leak ACME challenge tokens
+### Finding 14.1  -  Medium: Error messages may leak ACME challenge tokens
 
 **Files:** `backend/internal/api/handlers_certs.go` (error messages include `err.Error()`), `backend/internal/api/acme_proxy.go` (error forwarding)
 
@@ -450,13 +450,13 @@ Error messages reveal ACME challenge tokens or account URLs, enabling an attacke
 - Never return raw ACME error bodies to clients.
 
 **Verification:**  
-- Confirm error messages don't include raw ACME responses (currently they do — `err.Error()` is returned).
+- Confirm error messages don't include raw ACME responses (currently they do  -  `err.Error()` is returned).
 
 ---
 
 ## 15. Certificate Serial Numbers
 
-### Finding 15.1 — Medium: Serial numbers come from external CA, no platform-level uniqueness guarantee
+### Finding 15.1  -  Medium: Serial numbers come from external CA, no platform-level uniqueness guarantee
 
 **Files:** `backend/internal/api/resign.go` (SerialNumber preserved), `backend/internal/api/handlers_certs.go` (SerialHex stored)
 
@@ -468,7 +468,7 @@ If the external CA reuses serial numbers (weak implementation), the platform's c
 
 **Remediation:**  
 - Generate independent serial numbers for re-signed certificates (at least 64 bits random).
-- Enforce uniqueness at the database level (unique constraint on SerialNumber — already exists).
+- Enforce uniqueness at the database level (unique constraint on SerialNumber  -  already exists).
 
 **Verification:**  
 - Confirm serial number uniqueness constraint exists (yes, `serial_number TEXT NOT NULL UNIQUE`).
@@ -477,7 +477,7 @@ If the external CA reuses serial numbers (weak implementation), the platform's c
 
 ## 16. Invalid Certificate Chain Rejection
 
-### Finding 16.1 — High: No chain validation on re-signed certificates
+### Finding 16.1  -  High: No chain validation on re-signed certificates
 
 **Files:** `backend/internal/api/resign.go` (resignLeaf), `backend/internal/api/handlers_certs.go` (handleIssueCertificate)
 
@@ -485,20 +485,20 @@ If the external CA reuses serial numbers (weak implementation), the platform's c
 The platform re-signs the leaf certificate with the Intermediate CA but does NOT validate that the original certificate chains to a trusted root. The `ParseCertificate` function only parses the PEM, it doesn't verify the chain.
 
 **Exploitation Scenario:**  
-A compromised external CA issues a certificate for a domain, the platform re-signs it, and it is served as valid — but there's no additional validation beyond what the external CA did.
+A compromised external CA issues a certificate for a domain, the platform re-signs it, and it is served as valid  -  but there's no additional validation beyond what the external CA did.
 
 **Remediation:**  
 - Implement chain validation: verify the re-signed certificate chains to the configured Root CA.
 - Maintain a trust anchor store.
 
 **Verification:**  
-- Confirm no chain validation exists (currently none — only parsing).
+- Confirm no chain validation exists (currently none  -  only parsing).
 
 ---
 
 ## 17. Revocation Operations Reliability
 
-### Finding 17.1 — High: Revocation may succeed locally but fail at the CA
+### Finding 17.1  -  High: Revocation may succeed locally but fail at the CA
 
 **Files:** `backend/internal/api/handlers_certs.go` (lines 367-373: handleRevokeCertificate fallback logic)
 
@@ -514,13 +514,13 @@ An operator revokes a certificate believing it's revoked everywhere, but the CA 
 - Alert on `revoked_in_ca: false`.
 
 **Verification:**  
-- Confirm revocation API returns 200 even when CA revocation fails (currently yes — **should be fixed**).
+- Confirm revocation API returns 200 even when CA revocation fails (currently yes  -  **should be fixed**).
 
 ---
 
 ## 18. CA Operations Auditability
 
-### Finding 18.1 — Medium: CA operations are audited but CA key access is not
+### Finding 18.1  -  Medium: CA operations are audited but CA key access is not
 
 **Files:** `backend/internal/audit/audit.go`, `backend/internal/api/handlers_certs.go` (auditEvent calls)
 
@@ -539,11 +539,11 @@ An insider abuses the CA signing key to issue unauthorized certificates. Without
 - Alert on unusual signing patterns.
 
 **Verification:**  
-- Confirm CA signing operations are not individually audited (currently not — only issue/revoke API calls are audited).
+- Confirm CA signing operations are not individually audited (currently not  -  only issue/revoke API calls are audited).
 
 ---
 
-## 19. step-ca Dependency — Responsibilities and Integration Boundaries
+## 19. step-ca Dependency  -  Responsibilities and Integration Boundaries
 
 The platform depends on **step-ca** (Smallstep) as the underlying ACME CA. The division of responsibilities is:
 

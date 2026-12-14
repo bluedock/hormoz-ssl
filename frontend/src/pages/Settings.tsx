@@ -203,7 +203,7 @@ export default function Settings() {
         )}
         {recoveryCodes && (
           <Alert kind="ok">
-            <div>Copy the recovery codes now — they are not shown again:</div>
+            <div>Copy the recovery codes now  -  they are not shown again:</div>
             <div className="mono" style={{ marginTop: 6 }}>
               {recoveryCodes.join(" ")}
             </div>

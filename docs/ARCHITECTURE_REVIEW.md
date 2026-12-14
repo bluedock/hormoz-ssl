@@ -4,7 +4,7 @@
 **Repository:** https://github.com/bluedock/hormoz-ssl  
 **Reviewer:** Principal Software Architect / Senior Go Backend Engineer  
 **Scope:** Overall system design, component interactions, data flow, deployment architecture, scalability, single points of failure  
-**Status:** Phase 1 — Documentation Complete
+**Status:** Phase 1  -  Documentation Complete
 
 > This document is the record of the review of 2026-12-02 and keeps its
 > findings as they were written. The state of every item today is in
@@ -63,7 +63,7 @@ The architecture is sound for single-tenant, small-to-medium deployments (homela
 
 ## 2. Component Interaction Analysis
 
-### 2.1 Request Flow — Certificate Issuance (ACME)
+### 2.1 Request Flow  -  Certificate Issuance (ACME)
 
 ```
 Client (certbot/acme.sh/Caddy)
@@ -82,7 +82,7 @@ Client installs certificate; trusts Hormoz Root CA
 
 **Architectural note:** The ACME proxy rewrites directory responses to point clients back to the public URL. This is a clever design but adds complexity and a single point of failure for all ACME traffic.
 
-### 2.2 Request Flow — Dashboard Login
+### 2.2 Request Flow  -  Dashboard Login
 
 ```
 Browser
@@ -100,7 +100,7 @@ API handler → RolePermissions → authorize → execute
 
 **Architectural note:** JWT stored in `localStorage` (frontend `api.ts` line 15) is accessible to any JavaScript on the page, including XSS payloads. Consider HttpOnly SameSite cookies.
 
-### 2.3 Data Flow — Certificate Storage
+### 2.3 Data Flow  -  Certificate Storage
 
 ```
 CA signs certificate
@@ -162,8 +162,8 @@ Stored in database
 ### 4.3 In-Memory State That Should Be Durable
 
 **Components:**
-- `s.mfaPending` map (`server.go` line 52) — MFA challenges
-- `rateLimiter.visitors` map (`server.go` line 548) — rate limit state
+- `s.mfaPending` map (`server.go` line 52)  -  MFA challenges
+- `rateLimiter.visitors` map (`server.go` line 548)  -  rate limit state
 
 **Issue:** Both are in-memory, lost on restart, and not shared across instances.
 
@@ -276,10 +276,10 @@ Stored in database
 
 ### 5.3 Missing Tables
 
-- `password_reset_tokens` — needed for password reset flow (Finding 1.2)
-- `mfa_challenges` — needed for durable MFA (Finding 1.4)
-- `organization` / `team` — needed for multi-tenancy (Finding 4.4)
-- `key_versions` — needed for key rotation (Finding 2.2)
+- `password_reset_tokens`  -  needed for password reset flow (Finding 1.2)
+- `mfa_challenges`  -  needed for durable MFA (Finding 1.4)
+- `organization` / `team`  -  needed for multi-tenancy (Finding 4.4)
+- `key_versions`  -  needed for key rotation (Finding 2.2)
 
 ---
 

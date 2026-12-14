@@ -4,7 +4,7 @@
 **Repository:** https://github.com/bluedock/hormoz-ssl  
 **Reviewer:** Application Security Engineer / PKI Security Engineer  
 **Scope:** Authentication, authorization, cryptography, PKI/CA, network security, secrets management, audit logging  
-**Status:** Phase 2 — Security Hardening (DOCUMENTATION COMPLETE)
+**Status:** Phase 2  -  Security Hardening (DOCUMENTATION COMPLETE)
 
 > This document is the record of the review of 2026-12-02 and keeps its
 > findings as they were written. The state of every item today is in
@@ -27,7 +27,7 @@ This review focuses on security-critical subsystems. Every finding includes seve
 **File:** `backend/internal/auth/auth.go` (lines 166-180)  
 **File:** `backend/internal/store/queries.go` (lines 192-220)
 
-**Issue:** API keys are generated with 256 bits of entropy but stored as `hex(sha256(plaintext))` — a fast, unsalted, single-iteration hash with no key stretching.
+**Issue:** API keys are generated with 256 bits of entropy but stored as `hex(sha256(plaintext))`  -  a fast, unsalted, single-iteration hash with no key stretching.
 
 **Exploitation:** Database compromise → offline brute-force of API key hashes at billions of guesses/second on GPU hardware. Even 256-bit keys are vulnerable if any key generation had lower entropy or if the attacker targets specific known prefixes (`hsk_`).
 
@@ -86,7 +86,7 @@ This review focuses on security-critical subsystems. Every finding includes seve
 **File:** `backend/internal/auth/auth.go` (lines 21-24)  
 **File:** `backend/internal/crypto/backend.go` (line 150)
 
-**Issue:** `m=64MB, t=3, p=2` — OWASP minimum, insufficient for a CA protecting private keys against GPU/ASIC cracking if hashes are exfiltrated.
+**Issue:** `m=64MB, t=3, p=2`  -  OWASP minimum, insufficient for a CA protecting private keys against GPU/ASIC cracking if hashes are exfiltrated.
 
 **Remediation:** Increase to `m=256MB, t=4, p=1` minimum; make configurable via env vars.
 
@@ -190,7 +190,7 @@ This review focuses on security-critical subsystems. Every finding includes seve
 
 ---
 
-### 3.2 High: Private Keys Never Stored — Account Key Used for Revocation
+### 3.2 High: Private Keys Never Stored  -  Account Key Used for Revocation
 
 **File:** `backend/internal/ca/client.go` (lines 269-289)  
 **File:** `backend/internal/store/queries.go` (issued_keys table)
@@ -342,4 +342,4 @@ The following controls are correctly implemented and should be preserved:
 | P2 | Key rotation / re-encryption | 5 days | Keyring envelope changes |
 | P2 | SQLite migration compatibility | 3 days | Migration rewrite |
 | P2 | Rate limiter distributed/Redis | 4 days | Infrastructure |
-| P3 | All other Medium/Low findings | 2-3 days each | — |
+| P3 | All other Medium/Low findings | 2-3 days each |  -  |

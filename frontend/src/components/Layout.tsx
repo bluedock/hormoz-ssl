@@ -115,7 +115,7 @@ export default function Layout() {
         )}
 
         <div className="sidebar-footer">
-          <div style={{ fontWeight: 600, marginTop: 10 }}>{user?.username ?? "—"}</div>
+          <div style={{ fontWeight: 600, marginTop: 10 }}>{user?.username ?? " - "}</div>
           <div style={{ fontSize: "12px", color: "var(--muted)" }}>{user?.role ?? ""}</div>
           <LanguageSwitcher />
           <button className="btn btn-sm" style={{ marginTop: 10, width: "100%" }} onClick={logout}>

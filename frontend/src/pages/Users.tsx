@@ -126,7 +126,7 @@ export default function Users() {
       {message && <Alert kind="ok">{message}</Alert>}
       {issuedKey && (
         <Alert kind="ok">
-          <div>Copy this API key now — it is not shown again:</div>
+          <div>Copy this API key now  -  it is not shown again:</div>
           <div className="mono" style={{ marginTop: 6 }}>{issuedKey}</div>
         </Alert>
       )}

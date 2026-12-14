@@ -3,7 +3,7 @@
 **Date:** 2026-12-02  
 **Repository:** https://github.com/bluedock/hormoz-ssl  
 **Based on:** ENGINEERING_AUDIT.md, SECURITY_REVIEW.md, ARCHITECTURE_REVIEW.md  
-**Status:** Phase 2 — Security Hardening (PLANNING)
+**Status:** Phase 2  -  Security Hardening (PLANNING)
 
 > This document is the record of the plan of 2026-12-02 and keeps its
 > phases as they were written. The state of every item today is in
@@ -26,11 +26,11 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-## Phase 1 — Critical Security Fixes (Week 1)
+## Phase 1  -  Critical Security Fixes (Week 1)
 
 **Goal:** Eliminate Critical-severity vulnerabilities that could lead to complete compromise of API keys, keyring-encrypted values, or authentication bypass.
 
-### P1.1 — Replace API Key SHA-256 with Argon2id
+### P1.1  -  Replace API Key SHA-256 with Argon2id
 
 **Finding:** SECURITY_REVIEW #1.1, ENGINEERING_AUDIT #1  
 **Files:** `backend/internal/auth/auth.go`, `backend/internal/store/queries.go`  
@@ -40,7 +40,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 **Changes:**
 1. Add `StoreAPIKeyWithArgon2id` that generates a random 16-byte salt, derives key with Argon2id (m=64MB, t=3, p=1), stores `$argon2id$v=19$m=65536,t=3,p=1$salt$hash`.
 2. Add `LookupAPIKeyWithArgon2id` that verifies using constant-time comparison.
-3. Deprecate `HashAPIKey` (SHA-256) — keep for backward compatibility during migration but mark deprecated.
+3. Deprecate `HashAPIKey` (SHA-256)  -  keep for backward compatibility during migration but mark deprecated.
 4. Add migration to re-hash existing API keys on next startup (or lazy re-hash on first use).
 5. Remove SHA-256 import from auth-critical paths.
 
@@ -51,7 +51,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P1.2 — Keyring: Replace Fixed Salt with Per-Deployment Random Salt
+### P1.2  -  Keyring: Replace Fixed Salt with Per-Deployment Random Salt
 
 **Finding:** SECURITY_REVIEW #2.1, ENGINEERING_AUDIT #3  
 **Files:** `backend/internal/crypto/keyring.go`, `backend/internal/crypto/backend.go`  
@@ -73,7 +73,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P1.3 — Password Reset Workflow
+### P1.3  -  Password Reset Workflow
 
 **Finding:** SECURITY_REVIEW #1.2, ENGINEERING_AUDIT #2  
 **Files:** `backend/internal/api/handlers_auth.go` (new), `backend/internal/store/queries.go` (new), `database/migrations/` (new), `frontend/src/pages/` (new)  
@@ -82,8 +82,8 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 **Changes:**
 1. Migration: Create `password_reset_tokens` table (`token_hash`, `user_id`, `expires_at`, `used_at`, `created_at`).
-2. `POST /api/v1/auth/password/reset/request` — accepts username/email, generates random token, hashes it (SHA-256 is acceptable for reset tokens since they are high-entropy and single-use), stores with 1-hour expiry, sends via SMTP.
-3. `POST /api/v1/auth/password/reset/confirm` — accepts token + new password, validates token (hashed, unexpired, unused), updates password hash with policy, revokes all sessions, marks token used.
+2. `POST /api/v1/auth/password/reset/request`  -  accepts username/email, generates random token, hashes it (SHA-256 is acceptable for reset tokens since they are high-entropy and single-use), stores with 1-hour expiry, sends via SMTP.
+3. `POST /api/v1/auth/password/reset/confirm`  -  accepts token + new password, validates token (hashed, unexpired, unused), updates password hash with policy, revokes all sessions, marks token used.
 4. Rate-limit reset requests (5 RPS, burst 10) to prevent enumeration and abuse.
 5. Frontend: "Forgot password" page with email input and reset form.
 6. MFA loss recovery: admin-assisted reset with audit logging.
@@ -96,7 +96,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P1.4 — Session Regeneration on Login
+### P1.4  -  Session Regeneration on Login
 
 **Finding:** SECURITY_REVIEW #1.4, ENGINEERING_AUDIT #4  
 **Files:** `backend/internal/api/handlers_auth.go` (handleLogin)  
@@ -114,7 +114,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P1.5 — Role/Permission Change Invalidates Sessions
+### P1.5  -  Role/Permission Change Invalidates Sessions
 
 **Finding:** SECURITY_REVIEW #1.8, ENGINEERING_AUDIT #7  
 **Files:** `backend/internal/api/handlers_misc.go` (handleUpdateUser)  
@@ -130,11 +130,11 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-## Phase 2 — High-Priority Hardening (Weeks 2-3)
+## Phase 2  -  High-Priority Hardening (Weeks 2-3)
 
 **Goal:** Address High-severity issues affecting production reliability, multi-instance operation, and cryptographic strength.
 
-### P2.1 — MFA Challenges: In-Memory → Database
+### P2.1  -  MFA Challenges: In-Memory → Database
 
 **Finding:** SECURITY_REVIEW #1.4, ENGINEERING_AUDIT #5  
 **Files:** `backend/internal/api/mfa_verify.go`, `backend/internal/api/server.go`, `database/migrations/` (new), `backend/internal/store/queries.go` (new)  
@@ -156,7 +156,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P2.2 — Argon2id Parameters: Increase from OWASP Minimum
+### P2.2  -  Argon2id Parameters: Increase from OWASP Minimum
 
 **Finding:** SECURITY_REVIEW #1.5, ENGINEERING_AUDIT #6  
 **Files:** `backend/internal/auth/auth.go`, `backend/internal/crypto/backend.go`  
@@ -175,7 +175,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P2.3 — SQLite Migration Compatibility
+### P2.3  -  SQLite Migration Compatibility
 
 **Finding:** ENGINEERING_AUDIT #9  
 **Files:** `database/migrations/0001_init.sql`, `backend/internal/store/store.go`  
@@ -196,7 +196,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P2.4 — Rate Limiter: Distributed or Single-Instance Guard
+### P2.4  -  Rate Limiter: Distributed or Single-Instance Guard
 
 **Finding:** SECURITY_REVIEW #1.8, ENGINEERING_AUDIT #8  
 **Files:** `backend/internal/api/server.go` (rateLimiter)  
@@ -214,11 +214,11 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-## Phase 3 — Medium-Priority Improvements (Weeks 4-6)
+## Phase 3  -  Medium-Priority Improvements (Weeks 4-6)
 
 **Goal:** Improve operational security, audit quality, and developer experience.
 
-### P3.1 — Key Rotation / Re-Encryption Mechanism
+### P3.1  -  Key Rotation / Re-Encryption Mechanism
 
 **Finding:** SECURITY_REVIEW #2.2, ENGINEERING_AUDIT #10  
 **Files:** `backend/internal/crypto/backend.go`, `backend/internal/crypto/keyring.go`, `backend/cmd/hz-admin/` (new command)  
@@ -242,7 +242,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P3.2 — Audit Log: Capture Request Context
+### P3.2  -  Audit Log: Capture Request Context
 
 **Finding:** SECURITY_REVIEW #2.3, ENGINEERING_AUDIT #15  
 **Files:** `backend/internal/api/server.go` (auditEvent), `backend/internal/audit/audit.go`  
@@ -260,7 +260,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P3.3 — JWT in HttpOnly Cookie
+### P3.3  -  JWT in HttpOnly Cookie
 
 **Finding:** ENGINEERING_AUDIT #4.7  
 **Files:** `frontend/src/lib/api.ts`, `frontend/src/pages/Login.tsx`, `backend/internal/api/handlers_auth.go`  
@@ -280,7 +280,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P3.4 — Account Unlock Mechanism
+### P3.4  -  Account Unlock Mechanism
 
 **Finding:** SECURITY_REVIEW #1.7, ENGINEERING_AUDIT #12  
 **Files:** `backend/internal/api/handlers_misc.go` (new), `backend/internal/store/queries.go` (existing), `frontend/src/pages/Users.tsx`  
@@ -297,7 +297,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P3.5 — CORS Origin Validation
+### P3.5  -  CORS Origin Validation
 
 **Finding:** SECURITY_REVIEW #1.3, ENGINEERING_AUDIT #13  
 **Files:** `backend/internal/api/server.go` (originAllowed, config.Load)  
@@ -315,7 +315,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P3.6 — Raw Error Message Sanitization
+### P3.6  -  Raw Error Message Sanitization
 
 **Finding:** SECURITY_REVIEW #4.3, ENGINEERING_AUDIT #18  
 **Files:** `backend/internal/api/handlers_*.go`  
@@ -333,11 +333,11 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-## Phase 4 — Architecture & Scale (Weeks 7-12)
+## Phase 4  -  Architecture & Scale (Weeks 7-12)
 
 **Goal:** Enable multi-tenancy, high availability, and enterprise-grade operations.
 
-### P4.1 — Multi-Tenancy (Organizations/Teams)
+### P4.1  -  Multi-Tenancy (Organizations/Teams)
 
 **Finding:** ENGINEERING_AUDIT #4.4  
 **Files:** `database/migrations/` (new), `backend/internal/store/` (multiple), `backend/internal/api/` (multiple), `frontend/src/pages/` (multiple)  
@@ -357,7 +357,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P4.2 — High Availability Deployment
+### P4.2  -  High Availability Deployment
 
 **Finding:** ENGINEERING_AUDIT #4.6, ARCHITECTURE_REVIEW #4.5  
 **Files:** `deployment/`, `install-universal.sh`, documentation  
@@ -376,7 +376,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P4.3 — Key Versioning (JWT + Keyring)
+### P4.3  -  Key Versioning (JWT + Keyring)
 
 **Finding:** SECURITY_REVIEW #2.2, ENGINEERING_AUDIT #10  
 **Files:** `backend/internal/auth/auth.go` (TokenIssuer), `backend/internal/crypto/backend.go` (MigratingSealer)  
@@ -394,7 +394,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P4.4 — Observability & Tracing
+### P4.4  -  Observability & Tracing
 
 **Finding:** ENGINEERING_AUDIT #4.10  
 **Files:** `backend/internal/api/metrics.go`, `backend/internal/api/server.go`  
@@ -413,7 +413,7 @@ Total estimated effort: **~6-8 weeks** of focused engineering work.
 
 ---
 
-### P4.5 — API Versioning Policy
+### P4.5  -  API Versioning Policy
 
 **Finding:** ENGINEERING_AUDIT #4.8  
 **Files:** Documentation, `backend/internal/api/`  

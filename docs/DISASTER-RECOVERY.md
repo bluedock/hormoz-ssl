@@ -10,7 +10,7 @@
 | The whole host | nothing is reachable | restore the host, then `scripts/restore.sh` | none, if the backup is current |
 | The step-ca state | the API reports `acme: down` | restore `ca/step-ca/` from the backup, `docker compose up -d step-ca` | issued certificates stay in PostgreSQL |
 | The Intermediate CA key is lost | step-ca will not start | restore `ca/step-ca/secrets/` from the backup | none |
-| The Root CA key is lost | a new Intermediate cannot be created | the Root is offline and backed up separately; restore it onto the offline host | **fatal for the chain** — every existing certificate still validates, but no new Intermediate can be issued |
+| The Root CA key is lost | a new Intermediate cannot be created | the Root is offline and backed up separately; restore it onto the offline host | **fatal for the chain**  -  every existing certificate still validates, but no new Intermediate can be issued |
 | The API database is lost | the dashboard shows no certificates | `scripts/restore.sh` into the live database | the certificates that were issued after the last backup |
 | `.env` is lost | the API will not start | the secrets are in the backup; restore `.env` | none |
 
@@ -83,7 +83,7 @@ curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
 
 ## Certificate revocation in an emergency
 
-If a private key is exposed, revoke the certificate immediately — it stops
+If a private key is exposed, revoke the certificate immediately  -  it stops
 validating at the clients that check the revocation status:
 
 ```bash

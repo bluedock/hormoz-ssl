@@ -1,3 +1,13 @@
+## [1.2.1] - 2026-12-14
+
+### Fixes and cleanup
+
+- Cleaned garbled characters and control characters from scripts, docs, and UI text.
+- Fixed installer/build script output to use plain ASCII markers.
+- build.sh now uses the git tag as the default version when VERSION is not set.
+- Bumped reported product version to 1.2.1.
+- Updated README install example to the current release tag.
+
 ## [1.2.0] - 2026-12-09
 
 ### Security Hardening & Bug Fixes
@@ -68,7 +78,7 @@
 
 The keyring key derivation changed from SHA256 to Argon2id. This is a **breaking change** for existing deployments:
 
-\\\ash
+```bash
 # Option 1: Re-seal all secrets (recommended for new deployments)
 # Option 2: Use fallback in MigratingSealer (add software backend as fallback)
 # Option 3: Set HORMOZ_KEYRING_BACKEND=pkcs11 with hardware token
@@ -103,7 +113,7 @@ All notable changes to Hormoz SSL will be documented in this file.
   inactive users; reset tokens are no longer returned by the API unless
   email when SMTP is configured; tokens never returned in production responses;
   email errors logged but do not expose tokens.
-- **MFA (V1–V4, S1):**
+- **MFA (V1 - V4, S1):**
   - V1: the challenge of the second factor is claimed and the session is
     written in one transaction; the failure counter of the challenge is raised
     in the same statement that kills it; a wrong code cannot be replayed.
@@ -215,12 +225,12 @@ All notable changes to Hormoz SSL will be documented in this file.
 
 #### Breaking Changes
 
-1. **JWT token format** — Now includes `sid` (session ID) claim
-2. **Password hashing** — Existing Argon2id hashes compatible, new hashes use
+1. **JWT token format**  -  Now includes `sid` (session ID) claim
+2. **Password hashing**  -  Existing Argon2id hashes compatible, new hashes use
    updated parameters
-3. **Session management** — Requires database migration for `sessions` table
+3. **Session management**  -  Requires database migration for `sessions` table
    (auto-applied)
-4. **Keyring derivation** — **INCOMPATIBLE** — Existing sealed values cannot be
+4. **Keyring derivation**  -  **INCOMPATIBLE**  -  Existing sealed values cannot be
    decrypted with new Argon2id derivation
    - Action required: Re-seal all secrets or migrate with fallback
 

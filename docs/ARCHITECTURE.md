@@ -38,11 +38,11 @@
 
 `ca/offline-root/` holds the Root CA:
 
-- `root_ca_key.pem` — an encrypted private key (PKCS#8, AES-256-CBC), 20-year
+- `root_ca_key.pem`  -  an encrypted private key (PKCS#8, AES-256-CBC), 20-year
   validity, generated with OpenSSL;
-- `root_ca_cert.pem` — the self-signed Root certificate;
-- `root.pass` — the passphrase file, mode `0600`;
-- `bootstrap/` — the material needed to create an Intermediate.
+- `root_ca_cert.pem`  -  the self-signed Root certificate;
+- `root.pass`  -  the passphrase file, mode `0600`;
+- `bootstrap/`  -  the material needed to create an Intermediate.
 
 The Root key is used exactly once, inside a short-lived container that runs
 `step ca init` and signs the Intermediate. It is never copied into
@@ -53,11 +53,11 @@ from the network.
 
 `ca/step-ca/` holds the online material:
 
-- `config/ca.json` — the CA configuration, listing the `admin` (JWK) and
+- `config/ca.json`  -  the CA configuration, listing the `admin` (JWK) and
   `acme` (ACME) provisioners;
-- `secrets/intermediate_ca_key` — the encrypted Intermediate key;
-- `secrets/password` — the Intermediate key password;
-- `certs/intermediate_ca.crt`, `certs/root_ca.crt` — the chain.
+- `secrets/intermediate_ca_key`  -  the encrypted Intermediate key;
+- `secrets/password`  -  the Intermediate key password;
+- `certs/intermediate_ca.crt`, `certs/root_ca.crt`  -  the chain.
 
 step-ca serves the RFC 8555 directory at `/acme/<provisioner>/directory`, so
 the live directory is `/acme/acme/directory`.
@@ -117,19 +117,19 @@ through a network alias.
 
 | Threat | Mitigation | Where |
 |---|---|---|
-| **Spoofing** — an attacker impersonates the CA | The Root CA key never leaves the offline host; the API holds only an ACME account key; the API trusts the CA's certificate against the Hormoz SSL chain | `ca/`, `internal/ca` |
-| **Spoofing** — an attacker steals a session | Argon2id passwords, HS256 JWT with an expiry, account lockout after 5 failures, API keys stored as SHA-256 hashes | `internal/auth` |
-| **Tampering** — a certificate is altered in the database | The database is internal; every privileged action is written to an append-only audit log; the ACME account key is sealed with AES-256-GCM | `internal/audit`, `internal/crypto` |
-| **Tampering** — the CA configuration is altered | `ca/step-ca/` is mounted read-only into the container; the file permissions are `0600` and owned by uid 1000 | `docker-compose.yml` |
-| **Repudiation** — an operator denies an action | Every issuance, renewal, revocation, login and permission denial is recorded with the actor, the resource, the IP and the user agent | `audit_events` |
-| **Information disclosure** — a CA private key leaks | The Root key is offline; the API container cannot mount `ca/certs` or `ca/offline-root`; the ACME account key is encrypted at rest; no endpoint ever returns a private key | `docker-compose.yml`, `internal/crypto` |
-| **Information disclosure** — a secret leaks through the API | The API never returns a password hash or an API key twice; the responses are checked by the integration test | `tests/integration/api_flow.sh` |
-| **Denial of service** — the API is flooded | A per-IP token bucket limiter, a global rate limit, the request body capped at 1 MB, and HTTP timeouts | `internal/api/server.go` |
-| **Denial of service** — the database is exhausted | The container has a memory limit, PostgreSQL has its own limits, and the renewal engine is a single ticker | `docker-compose.yml` |
-| **Elevation of privilege** — a viewer issues a certificate | Every route declares the permission it needs; the permission comes from the role in the database, not from the client | `internal/auth`, `internal/api` |
-| **Elevation of privilege** — a wrong domain is certified | The ACME challenge must be solved by whoever controls the domain; the platform only issues after the CA validated the authorization | step-ca |
-| **Elevation of privilege** — an SSRF through the challenge flow | The domain is validated syntactically, the resolution rejects loopback and link-local addresses, and the CA resolves the name itself | `internal/ca/util.go` |
-| **Repudiation** — an issuance is not traceable | The `audit_events` table records the actor, the action, the resource, the status, the IP and the details as JSON | `internal/audit` |
+| **Spoofing**  -  an attacker impersonates the CA | The Root CA key never leaves the offline host; the API holds only an ACME account key; the API trusts the CA's certificate against the Hormoz SSL chain | `ca/`, `internal/ca` |
+| **Spoofing**  -  an attacker steals a session | Argon2id passwords, HS256 JWT with an expiry, account lockout after 5 failures, API keys stored as SHA-256 hashes | `internal/auth` |
+| **Tampering**  -  a certificate is altered in the database | The database is internal; every privileged action is written to an append-only audit log; the ACME account key is sealed with AES-256-GCM | `internal/audit`, `internal/crypto` |
+| **Tampering**  -  the CA configuration is altered | `ca/step-ca/` is mounted read-only into the container; the file permissions are `0600` and owned by uid 1000 | `docker-compose.yml` |
+| **Repudiation**  -  an operator denies an action | Every issuance, renewal, revocation, login and permission denial is recorded with the actor, the resource, the IP and the user agent | `audit_events` |
+| **Information disclosure**  -  a CA private key leaks | The Root key is offline; the API container cannot mount `ca/certs` or `ca/offline-root`; the ACME account key is encrypted at rest; no endpoint ever returns a private key | `docker-compose.yml`, `internal/crypto` |
+| **Information disclosure**  -  a secret leaks through the API | The API never returns a password hash or an API key twice; the responses are checked by the integration test | `tests/integration/api_flow.sh` |
+| **Denial of service**  -  the API is flooded | A per-IP token bucket limiter, a global rate limit, the request body capped at 1 MB, and HTTP timeouts | `internal/api/server.go` |
+| **Denial of service**  -  the database is exhausted | The container has a memory limit, PostgreSQL has its own limits, and the renewal engine is a single ticker | `docker-compose.yml` |
+| **Elevation of privilege**  -  a viewer issues a certificate | Every route declares the permission it needs; the permission comes from the role in the database, not from the client | `internal/auth`, `internal/api` |
+| **Elevation of privilege**  -  a wrong domain is certified | The ACME challenge must be solved by whoever controls the domain; the platform only issues after the CA validated the authorization | step-ca |
+| **Elevation of privilege**  -  an SSRF through the challenge flow | The domain is validated syntactically, the resolution rejects loopback and link-local addresses, and the CA resolves the name itself | `internal/ca/util.go` |
+| **Repudiation**  -  an issuance is not traceable | The `audit_events` table records the actor, the action, the resource, the status, the IP and the details as JSON | `internal/audit` |
 
 ## Network segmentation
 

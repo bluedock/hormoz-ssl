@@ -57,7 +57,8 @@ echo -e "${GREEN}Building backend binary...${NC}"
 cd "$BACKEND_DIR"
 # CGO is only needed for PKCS#11 hardware tokens. Default to a static,
 # portable build; set CGO_ENABLED=1 to include the PKCS#11 backend.
-VERSION="${VERSION:-1.0.0}"
+DEFAULT_VERSION="$(git -C "$PROJECT_ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)"
+VERSION="${VERSION:-$DEFAULT_VERSION}"
 BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 CGO_ENABLED="${CGO_ENABLED:-0}" go build -ldflags="-s -w -X main.version=${VERSION} -X main.built=${BUILT}" -o "$PROJECT_ROOT/hormoz-ssl" ./cmd/hormoz-api
 

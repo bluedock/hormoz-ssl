@@ -208,7 +208,7 @@ say "==================================================="
 mkdir -p "$ROOT/tests"
 {
   echo ""
-  echo "## ACME client compatibility — $(date -u '+%Y-%m-%d %H:%M UTC')"
+  echo "## ACME client compatibility  -  $(date -u '+%Y-%m-%d %H:%M UTC')"
   echo ""
   echo "Command: \`tests/compat/client_compat.sh\`"
   echo ""

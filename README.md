@@ -4,13 +4,13 @@ Hormoz SSL is a self-hosted **private Certificate Authority (PKI)** platform. It
 issues X.509 TLS certificates through an **ACME (RFC 8555)** endpoint, exposes a
 **REST API** and a **React dashboard** for lifecycle management, and signs with
 the battle-tested [smallstep step-ca](https://smallstep.com/docs/step-ca/)
-engine. Certificates are trusted only by systems that install your Root CA — it
+engine. Certificates are trusted only by systems that install your Root CA  -  it
 is not a public CA.
 
 - **API + dashboard:** one Go binary with the dashboard embedded (SQLite or
   PostgreSQL).
 - **CA engine:** step-ca, run either as a container (default in
-  `docker-compose.yml`) or as your own instance. This dependency is explicit —
+  `docker-compose.yml`) or as your own instance. This dependency is explicit  - 
   the binary does not contain a CA signer.
 - **Production stack:** Docker Compose with PostgreSQL, step-ca, the API, an
   ACME challenge responder, Caddy as the TLS edge, and Prometheus + Grafana.
@@ -146,14 +146,14 @@ sealed with the keyring before they reach the database.
 
 ## Installation
 
-### Option A — universal installer (binary, Linux/macOS)
+### Option A  -  universal installer (binary, Linux/macOS)
 
 ```bash
 # Latest release
 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
-# Pin a version (only v1.1.0 exists as a GitHub release)
-VERSION=v1.1.0 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
+# Pin a version
+VERSION=v1.2.1 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Custom install directory
 INSTALL_DIR="$HOME/.local/bin" curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
@@ -178,7 +178,7 @@ sudo systemctl enable --now hormoz-ssl   # systemd (if installed as root)
 
 Default listener: `http://localhost:8080`. Put it behind TLS before exposing it.
 
-### Option B — build from source
+### Option B  -  build from source
 
 ```bash
 git clone https://github.com/bluedock/hormoz-ssl
@@ -191,9 +191,9 @@ cd hormoz-ssl
 `build.sh` builds the frontend, copies it into `backend/cmd/hormoz-api/dist`,
 then builds:
 
-- `./hormoz-ssl` — API + dashboard
-- `./hz-admin` — admin CLI (hash, seal)
-- `./hz-unseal` — keyring recovery tool
+- `./hormoz-ssl`  -  API + dashboard
+- `./hz-admin`  -  admin CLI (hash, seal)
+- `./hz-unseal`  -  keyring recovery tool
 
 By default the build is `CGO_ENABLED=0` (portable, PKCS#11 stubbed). For a
 hardware-token build use `CGO_ENABLED=1 ./build.sh`.
@@ -214,7 +214,7 @@ repository, so a fresh clone compiles and tests without the dashboard. The
 build replaces the placeholder with the real dashboard, which the binary
 embeds.
 
-### Option C — Docker Compose (full stack)
+### Option C  -  Docker Compose (full stack)
 
 ```bash
 cp .env.example .env
@@ -246,7 +246,7 @@ curl -fsS https://localhost:9443/api/health/ready -k
 > Grafana is exposed on `3001` for convenience. In production, bind it to
 > `127.0.0.1`, put it behind the edge, and change the default admin password.
 
-### Option D — systemd
+### Option D  -  systemd
 
 A hardened unit is provided at `deployment/hormoz-ssl.service`. It expects:
 
@@ -383,14 +383,14 @@ The React dashboard is embedded in the binary and served at `/`. It is gated on
 
 Pages:
 
-- **Overview** — certificate counts, expiring/revoked status, CA health.
-- **Certificates** — list, filter, download, renew, revoke.
-- **Domains** — managed domains and their DNS challenge settings.
-- **ACME accounts** — accounts and EAB keys.
-- **Users** — create/edit users, roles, MFA status.
-- **API keys** — issue and revoke scoped keys.
-- **Audit log** — immutable record of sensitive actions.
-- **Settings** — runtime settings and renewal controls.
+- **Overview**  -  certificate counts, expiring/revoked status, CA health.
+- **Certificates**  -  list, filter, download, renew, revoke.
+- **Domains**  -  managed domains and their DNS challenge settings.
+- **ACME accounts**  -  accounts and EAB keys.
+- **Users**  -  create/edit users, roles, MFA status.
+- **API keys**  -  issue and revoke scoped keys.
+- **Audit log**  -  immutable record of sensitive actions.
+- **Settings**  -  runtime settings and renewal controls.
 
 All data comes from the REST API; there is no simulated/demo data.
 
@@ -539,10 +539,10 @@ openssl ocsp -issuer intermediate.pem -cert leaf.pem \
 
 TOTP-based second factor:
 
-1. `GET /api/v1/auth/mfa` — current status.
-2. `POST /api/v1/auth/mfa/enroll` — returns a provisioning URI/secret (requires
+1. `GET /api/v1/auth/mfa`  -  current status.
+2. `POST /api/v1/auth/mfa/enroll`  -  returns a provisioning URI/secret (requires
    re-authentication if MFA is already enabled).
-3. `POST /api/v1/auth/mfa/confirm` — confirm with a code.
+3. `POST /api/v1/auth/mfa/confirm`  -  confirm with a code.
 4. Login then returns a `challenge`; complete it with
    `POST /api/v1/auth/mfa/verify`.
 
@@ -656,7 +656,7 @@ Hardening checklist:
 
 ## Monitoring
 
-- `GET /metrics` — Prometheus metrics. The endpoint is gated: it answers only
+- `GET /metrics`  -  Prometheus metrics. The endpoint is gated: it answers only
   private-network peers (loopback or RFC 1918), optionally gated by
   `HORMOZ_METRICS_TOKEN`. Expose it only on the internal network or protect
   it at the edge.
@@ -747,7 +747,7 @@ docs/                  architecture, API, security, operations
 - **Grafana default credentials** must be changed before exposure.
 - **Git history:** earlier releases committed a TOTP seed and an EAB credential.
   Those files are removed from the working tree, but the values remain in
-  history — **rotate them** and, if the repo is shared, purge history.
+  history  -  **rotate them** and, if the repo is shared, purge history.
 - **OCSP needs issuer material:** without `HORMOZ_OCSP_ISSUER_*` it is disabled.
 - **PKCS#11 needs CGO** and a working token; the default build stubs it.
 - **No database encryption at rest:** use disk encryption and TLS to PostgreSQL.
@@ -755,7 +755,7 @@ docs/                  architecture, API, security, operations
 - **Grafana default credentials** must be changed before exposure.
 - **Git history:** earlier releases committed a TOTP seed and an EAB credential.
   Those files are removed from the working tree, but the values remain in
-  history — **rotate them** and, if the repo is shared, purge history.
+  history  -  **rotate them** and, if the repo is shared, purge history.
 
 ## Troubleshooting
 
@@ -778,8 +778,8 @@ Licensed under the **GNU Affero General Public License v3.0 or later**
 
 Built on:
 
-- [smallstep/certificates](https://github.com/smallstep/certificates) — PKI engine
-- [golang-jwt/jwt](https://github.com/golang-jwt/jwt) — JWT
-- [go-acme/lego](https://github.com/go-acme/lego) — ACME reference
-- React + TypeScript — dashboard
-- Inter — typography
+- [smallstep/certificates](https://github.com/smallstep/certificates)  -  PKI engine
+- [golang-jwt/jwt](https://github.com/golang-jwt/jwt)  -  JWT
+- [go-acme/lego](https://github.com/go-acme/lego)  -  ACME reference
+- React + TypeScript  -  dashboard
+- Inter  -  typography

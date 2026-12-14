@@ -1,7 +1,7 @@
 # Security
 
 Hormoz SSL is a private certificate authority. The security model is
-"trusted only where the Root CA is installed" — there is no public trust and
+"trusted only where the Root CA is installed"  -  there is no public trust and
 no claim of public trust.
 
 ## Cryptography
@@ -42,8 +42,8 @@ The API container mounts `ca/public/` (certificates only). It cannot see
 
 ## The keyring backends
 
-The platform seals the secret material — the ACME account keys, the leaf
-private keys and the one-time password secrets — before they reach the
+The platform seals the secret material  -  the ACME account keys, the leaf
+private keys and the one-time password secrets  -  before they reach the
 database. Two backends are available, selected with
 `HORMOZ_KEYRING_BACKEND`.
 
@@ -229,7 +229,7 @@ The certificate authority is not published on the host.
   is never saved as `backup.pass`. Restoring a legacy `.enc` requires
   `ALLOW_LEGACY_BACKUP=1` after its checksum has been verified.
 - Secrets are never written to the logs. The API logs the request path, the
-  status and the duration — never a body, a token or a key.
+  status and the duration  -  never a body, a token or a key.
 - Password reset tokens are sent via email when SMTP is configured; the token
   Email delivery errors are logged but do not expose the token to the caller.
 

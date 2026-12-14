@@ -10,10 +10,10 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-echo -e "${BLUE}╔══════════════════════════════════════════════════════════╗${NC}"
-echo -e "${BLUE}║         Hormoz SSL - Local Install Script                ║${NC}"
-echo -e "${BLUE}║         Private Certificate Authority                     ║${NC}"
-echo -e "${BLUE}╚══════════════════════════════════════════════════════════╝${NC}"
+echo -e "${BLUE}------------------------------------------------------------${NC}"
+echo -e "${BLUE}  Hormoz SSL - Local Install Script${NC}"
+echo -e "${BLUE}  Private Certificate Authority${NC}"
+echo -e "${BLUE}------------------------------------------------------------${NC}"
 echo ""
 
 # Check requirements
@@ -29,7 +29,7 @@ check_requirements() {
         echo -e "${YELLOW}Node.js not found. Frontend will be skipped (pre-built assets will be used).${NC}"
     fi
     
-    echo -e "${GREEN}✓ Requirements met${NC}"
+    echo -e "${GREEN}[ok] Requirements met${NC}"
 }
 
 # Generate secure secrets
@@ -40,7 +40,7 @@ generate_secrets() {
     KEYRING_SECRET=$(openssl rand -base64 48 | tr -d '\n')
     BOOTSTRAP_PASSWORD=$(openssl rand -base64 24 | tr -d '\n')
     
-    echo -e "${GREEN}✓ Secrets generated${NC}"
+    echo -e "${GREEN}[ok] Secrets generated${NC}"
 }
 
 # Create .env file
@@ -99,7 +99,7 @@ EOF
     )
     chmod 600 .env
 
-    echo -e "${GREEN}✓ .env created${NC}"
+    echo -e "${GREEN}[ok] .env created${NC}"
 }
 
 # Build the application
@@ -115,15 +115,15 @@ init_database() {
     echo -e "${YELLOW}Initializing database...${NC}"
     
     # The database will be auto-migrated on first run
-    echo -e "${GREEN}✓ Database will be initialized on first run${NC}"
+    echo -e "${GREEN}[ok] Database will be initialized on first run${NC}"
 }
 
 # Print summary
 print_summary() {
     echo ""
-    echo -e "${BLUE}╔══════════════════════════════════════════════════════════╗${NC}"
-    echo -e "${BLUE}║         Installation Complete!                            ║${NC}"
-    echo -e "${BLUE}╚══════════════════════════════════════════════════════════╝${NC}"
+echo -e "${BLUE}------------------------------------------------------------${NC}"
+echo -e "${BLUE}  Installation Complete!${NC}"
+echo -e "${BLUE}------------------------------------------------------------${NC}"
     echo ""
     echo -e "${GREEN}Binaries created:${NC}"
     echo -e "  ${YELLOW}./hormoz-ssl${NC}     - Main API server with embedded frontend"
@@ -144,15 +144,15 @@ print_summary() {
     echo -e "${GREEN}Then open:${NC} ${YELLOW}https://localhost:9443${NC}"
     echo ""
     echo -e "${GREEN}Security features enabled:${NC}"
-    echo -e "  ✓ Argon2id password hashing with policy enforcement"
-    echo -e "  ✓ JWT with session tracking and revocation"
-    echo -e "  ✓ Rate limiting (global + per-endpoint)"
-    echo -e "  ✓ Max sessions per user (default: 10)"
-    echo -e "  ✓ Session revocation on password/MFA change"
-    echo -e "  ✓ CSP, HSTS, security headers"
-    echo -e "  ✓ AES-256-GCM keyring with Argon2id key derivation"
-    echo -e "  ✓ SQLite database (local, no external dependency)"
-    echo -e "  ✓ Single binary with embedded frontend"
+    echo -e "  - Argon2id password hashing with policy enforcement"
+    echo -e "  - JWT with session tracking and revocation"
+    echo -e "  - Rate limiting (global + per-endpoint)"
+    echo -e "  - Max sessions per user (default: 10)"
+    echo -e "  - Session revocation on password/MFA change"
+    echo -e "  - CSP, HSTS, security headers"
+    echo -e "  - AES-256-GCM keyring with Argon2id key derivation"
+    echo -e "  - SQLite database (local, no external dependency)"
+    echo -e "  - Single binary with embedded frontend"
 }
 
 # Main

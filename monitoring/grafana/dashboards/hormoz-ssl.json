@@ -2,7 +2,7 @@
   "annotations": { "list": [] },
   "editable": true,
   "graphTooltip": 1,
-  "title": "Hormoz SSL — Certificate Authority",
+  "title": "Hormoz SSL  -  Certificate Authority",
   "uid": "hormoz-ssl-ca",
   "tags": ["hormoz", "pki", "ca"],
   "timezone": "browser",

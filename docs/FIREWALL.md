@@ -1,19 +1,19 @@
 # Firewall recommendation
 
 These rules are a recommendation for the deployment host. They are **not
-applied automatically** — applying them can lock you out of the server, so
+applied automatically**  -  applying them can lock you out of the server, so
 review them and apply them yourself.
 
 The platform publishes only two ports on the host:
 
 | Port | Service |
 |---|---|
-| 8080 | Caddy — HTTP (redirects to HTTPS) |
-| 9443 | Caddy — HTTPS, the dashboard, the API and the ACME directory |
+| 8080 | Caddy  -  HTTP (redirects to HTTPS) |
+| 9443 | Caddy  -  HTTPS, the dashboard, the API and the ACME directory |
 | 3001 | Grafana (optional, bind it to the loopback or to the management network) |
 
-Everything else — PostgreSQL, step-ca, the API, the dashboard, the challenge
-responder and Prometheus — lives inside the Docker networks and is never
+Everything else  -  PostgreSQL, step-ca, the API, the dashboard, the challenge
+responder and Prometheus  -  lives inside the Docker networks and is never
 published.
 
 ## ufw

@@ -83,7 +83,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 }
 
 export function fmtDate(v?: string | null) {
-  if (!v) return "—";
+  if (!v) return " - ";
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return v;
   return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";

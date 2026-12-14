@@ -16,7 +16,7 @@ deployment host.
 | Client compatibility | `tests/compat/client_compat.sh` | **4 passed** (Certbot), acme.sh verified separately |
 | Backup and restore | `scripts/backup.sh` + `scripts/restore.sh` | **verified** |
 
-## 1. ACME protocol — `tests/e2e/run_e2e.sh`
+## 1. ACME protocol  -  `tests/e2e/run_e2e.sh`
 
 ```
 PASS  ACME directory reachable  (acme)
@@ -33,7 +33,7 @@ PASS  certificate revoked through ACME  (status=200 body=b'')
 10/10 checks passed
 ```
 
-## 2. API contract — `tests/integration/api_flow.sh`
+## 2. API contract  -  `tests/integration/api_flow.sh`
 
 ```
 === 1. Authentication ===
@@ -106,7 +106,7 @@ PASS  the API key cannot exceed its scopes
 The suite signs in with the one-time password when the administrator account
 has the second factor enabled, so it exercises the two factor path as well.
 
-## 3. Persistence and resilience — `tests/persistence/restart_drill.sh`
+## 3. Persistence and resilience  -  `tests/persistence/restart_drill.sh`
 
 ```
 === 1. docker compose restart ===
@@ -134,7 +134,7 @@ PASS  the API reports itself healthy
 ===================================================
 ```
 
-## 4. The second factor — `scripts/test-mfa.sh`
+## 4. The second factor  -  `scripts/test-mfa.sh`
 
 ```
 PASS  the sign in with the second factor returns a token
@@ -153,7 +153,7 @@ PASS  the right code issues a session token
 ===================================================
 ```
 
-## 5. Revocation services — `scripts/test-revocation.sh`
+## 5. Revocation services  -  `scripts/test-revocation.sh`
 
 ```
 PASS  the CRL is served
@@ -173,7 +173,7 @@ PASS  the responder stays reachable
 ===================================================
 ```
 
-## 6. Hardware keyring — `scripts/test-pkcs11.sh`
+## 6. Hardware keyring  -  `scripts/test-pkcs11.sh`
 
 ```
 PASS  the keyring uses the pkcs11 backend
@@ -191,7 +191,7 @@ PASS  the issued certificate verifies against the Root CA
 ===================================================
 ```
 
-## 7. Client compatibility — `tests/compat/client_compat.sh`
+## 7. Client compatibility  -  `tests/compat/client_compat.sh`
 
 ```
 === Certbot ===
@@ -286,56 +286,56 @@ prometheus: healthy
 step-ca: healthy
 ```
 
-## API integration test — 2026-11-29 20:21 UTC
+## API integration test  -  2026-11-29 20:21 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-29 20:31 UTC
+## API integration test  -  2026-11-29 20:31 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 03:54 UTC
+## API integration test  -  2026-11-30 03:54 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 04:06 UTC
+## API integration test  -  2026-11-30 04:06 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 04:21 UTC
+## API integration test  -  2026-11-30 04:21 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 05:19 UTC
+## API integration test  -  2026-11-30 05:19 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 05:27 UTC
+## API integration test  -  2026-11-30 05:27 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 09:33 UTC
+## API integration test  -  2026-11-30 09:33 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -346,7 +346,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:36 UTC
+## API integration test  -  2026-11-30 09:36 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -357,7 +357,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:40 UTC
+## API integration test  -  2026-11-30 09:40 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -368,7 +368,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:41 UTC
+## API integration test  -  2026-11-30 09:41 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -379,7 +379,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:44 UTC
+## API integration test  -  2026-11-30 09:44 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -390,7 +390,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:45 UTC
+## API integration test  -  2026-11-30 09:45 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -401,7 +401,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:49 UTC
+## API integration test  -  2026-11-30 09:49 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -412,7 +412,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:49 UTC
+## API integration test  -  2026-11-30 09:49 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -423,7 +423,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:53 UTC
+## API integration test  -  2026-11-30 09:53 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -434,7 +434,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:53 UTC
+## API integration test  -  2026-11-30 09:53 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -445,7 +445,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:59 UTC
+## API integration test  -  2026-11-30 09:59 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -456,7 +456,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 09:59 UTC
+## API integration test  -  2026-11-30 09:59 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -467,7 +467,7 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 10:00 UTC
+## API integration test  -  2026-11-30 10:00 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -478,62 +478,62 @@ Failed checks:
 - domain is registered
 
 
-## API integration test — 2026-11-30 10:08 UTC
+## API integration test  -  2026-11-30 10:08 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 10:08 UTC
+## API integration test  -  2026-11-30 10:08 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 10:17 UTC
+## API integration test  -  2026-11-30 10:17 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 13:44 UTC
+## API integration test  -  2026-11-30 13:44 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-11-30 14:12 UTC
+## API integration test  -  2026-11-30 14:12 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-12-01 07:59 UTC
+## API integration test  -  2026-12-01 07:59 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## API integration test — 2026-12-01 17:00 UTC
+## API integration test  -  2026-12-01 17:00 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **41 passed, 0 failed**
 
 
-## ACME client compatibility — 2026-12-01 18:26 UTC
+## ACME client compatibility  -  2026-12-01 18:26 UTC
 
 Command: `tests/compat/client_compat.sh`
 
 **10 passed, 0 failed**
 
-## API integration test — 2026-12-01 17:30 UTC
+## API integration test  -  2026-12-01 17:30 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -543,13 +543,13 @@ The suite covers the certificates of the ssh, the external account bindings
 of the ACME protocol and the log of transparency on top of the earlier
 checks.
 
-## ACME end-to-end probe — 2026-12-01 16:40 UTC
+## ACME end-to-end probe  -  2026-12-01 16:40 UTC
 
 Command: `tests/e2e/run_e2e.sh`
 
 **10/10 checks passed**
 
-## External account binding end-to-end — 2026-12-01 15:10 UTC
+## External account binding end-to-end  -  2026-12-01 15:10 UTC
 
 Command: `tests/e2e/eab_e2e.py`
 
@@ -560,7 +560,7 @@ binding was refused with 403, and an account with a wrong secret was
 refused with 403. A second account with the same key was refused as well,
 because a binding belongs to one account.
 
-## The certificates of the ssh — 2026-12-01 12:30 UTC
+## The certificates of the ssh  -  2026-12-01 12:30 UTC
 
 Command: `POST /api/v1/ssh/certificates`
 
@@ -568,7 +568,7 @@ The certificate was issued and read with `ssh-keygen -L`: it is a user
 certificate, its key id is the principal, its validity is the one that was
 asked for, and it is signed by the SSH User CA of Hormoz SSL.
 
-## API integration test — 2026-12-01 18:30 UTC
+## API integration test  -  2026-12-01 18:30 UTC
 
 Command: `tests/integration/api_flow.sh`
 
@@ -579,14 +579,14 @@ Failed checks:
 - the certificate of the ssh names the principal
 
 
-## API integration test — 2026-12-01 18:35 UTC
+## API integration test  -  2026-12-01 18:35 UTC
 
 Command: `tests/integration/api_flow.sh`
 
 **58 passed, 0 failed**
 
 
-## API integration test — 2026-12-01 18:56 UTC
+## API integration test  -  2026-12-01 18:56 UTC
 
 Command: `tests/integration/api_flow.sh`
 

@@ -9,7 +9,7 @@ import (
 const openAPIYAML = `openapi: 3.1.0
 info:
   title: Hormoz SSL Management API
-  version: "1.0.0"
+  version: "1.2.1"
   description: |
     REST API for the Hormoz SSL private certificate authority platform.
     All examples use a private test CA; Hormoz SSL is not a publicly trusted CA.

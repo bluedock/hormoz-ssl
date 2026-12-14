@@ -406,7 +406,7 @@ say "==================================================="
 mkdir -p "$(dirname "$RESULTS")"
 {
   echo ""
-  echo "## API integration test — $(date -u '+%Y-%m-%d %H:%M UTC')"
+  echo "## API integration test  -  $(date -u '+%Y-%m-%d %H:%M UTC')"
   echo ""
   echo "Command: \`tests/integration/api_flow.sh\`"
   echo ""

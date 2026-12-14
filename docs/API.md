@@ -93,7 +93,7 @@ curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
 
 | Role | Permissions |
 |---|---|
-| `admin` | `*` — everything |
+| `admin` | `*`  -  everything |
 | `operator` | issue, renew, revoke, manage domains and ACME accounts, run the renewal, read the audit log and the settings |
 | `auditor` | read everything, including the audit log; run the renewal |
 | `viewer` | read the certificates, domains and ACME accounts |
@@ -104,21 +104,21 @@ curl -sk --resolve ca.hormoz-ssl.local:9443:127.0.0.1 \
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/api/health` | — | database and CA health (503 when degraded) |
-| GET | `/api/health/live` | — | liveness probe |
-| GET | `/api/health/ready` | — | readiness probe |
+| GET | `/api/health` |  -  | database and CA health (503 when degraded) |
+| GET | `/api/health/live` |  -  | liveness probe |
+| GET | `/api/health/ready` |  -  | readiness probe |
 | GET | `/metrics` | private peer or bearer token | Prometheus exposition; not proxied publicly, `HORMOZ_METRICS_TOKEN` adds a token gate |
 
 ### Authentication
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | — | sign in, obtain a token |
+| POST | `/api/v1/auth/login` |  -  | sign in, obtain a token |
 | POST | `/api/v1/auth/logout` | any | end the session |
 | GET | `/api/v1/auth/me` | any | the current user and its permissions |
 | POST | `/api/v1/auth/password` | any | change the own password |
-| POST | `/api/v1/auth/mfa/verify` | — | finish a sign in that needs a one-time code |
-| POST | `/api/v1/auth/mfa/recovery` | — | finish a sign in with a recovery code |
+| POST | `/api/v1/auth/mfa/verify` |  -  | finish a sign in that needs a one-time code |
+| POST | `/api/v1/auth/mfa/recovery` |  -  | finish a sign in with a recovery code |
 | GET | `/api/v1/auth/mfa` | any | whether the second factor is enabled and how many recovery codes are left |
 | POST | `/api/v1/auth/mfa/enroll` | any | start the enrolment, needs the password, returns the secret and the otpauth URI |
 | POST | `/api/v1/auth/mfa/confirm` | any | confirm the enrolment with the first valid code, returns the recovery codes |
@@ -174,9 +174,9 @@ The response:
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/crl` | — | the certificate revocation list in DER |
-| GET | `/api/v1/crl.pem` | — | the certificate revocation list in PEM |
-| POST | `/api/v1/ocsp` | — | the OCSP responder, answers with `application/ocsp-response` |
+| GET | `/api/v1/crl` |  -  | the certificate revocation list in DER |
+| GET | `/api/v1/crl.pem` |  -  | the certificate revocation list in PEM |
+| POST | `/api/v1/ocsp` |  -  | the OCSP responder, answers with `application/ocsp-response` |
 
 The CRL and the OCSP responses are signed by the online Intermediate CA. The
 CRL is rebuilt every few minutes and lists every revoked certificate; the

@@ -54,7 +54,7 @@ export default function DNSChallenges() {
             <tbody>
               {list.data.items.map((c) => (
                 <tr key={c.token}>
-                  <td className="mono">{c.domain || "—"}</td>
+                  <td className="mono">{c.domain || " - "}</td>
                   <td className="mono">
                     {c.record_type} {c.record_name}
                   </td>

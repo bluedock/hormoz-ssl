@@ -6,9 +6,9 @@
 
 set -euo pipefail
 
-# ═══════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 # CONFIGURATION
-# ═══════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 REPO="bluedock/hormoz-ssl"
 BINARY_NAME="hormoz-ssl"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
@@ -25,17 +25,18 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-# ═══════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 # UTILITIES
-# ═══════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 # All human-readable output goes to stderr so functions that return a value
 # (such as download_binary) can be captured with $(...) without mixing logs
 # into the result.
-log() { echo -e "${GREEN}[✓]${NC} $*" >&2; }
+log() { echo -e "${GREEN}[ok]${NC} $*" >&2; }
 info() { echo -e "${BLUE}[i]${NC} $*" >&2; }
 warn() { echo -e "${YELLOW}[!]${NC} $*" >&2; }
-error() { echo -e "${RED}[✗]${NC} $*" >&2; }
-step() { echo -e "\n${CYAN}${BOLD}▶ $*${NC}" >&2; }
+error() { echo -e "${RED}[err]${NC} $*" >&2; }
+step() { echo -e "
+${CYAN}${BOLD}==> $*${NC}" >&2; }
 die() { error "$*"; exit 1; }
 
 # Detect OS and Architecture
@@ -308,9 +309,9 @@ print_summary() {
     echo -e "${CYAN}Issues: https://github.com/${REPO}/issues${NC}"
 }
 
-# ════════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 # MAIN
-# ═══════════════════════════════════════════════════════════════════════
+# ------------------------------------------------------------
 main() {
     echo -e "${CYAN}${BOLD}"
     cat <<'EOF'

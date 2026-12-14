@@ -36,13 +36,13 @@ export default function Transparency() {
       <div className="grid grid-3" style={{ marginBottom: 18 }}>
         <div className="card stat-accent">
           <div className="card-title">{t("transparency.entries")}</div>
-          <div className="card-value">{log.data?.size ?? "—"}</div>
+          <div className="card-value">{log.data?.size ?? " - "}</div>
           <div className="card-hint">{t("transparency.entriesHint")}</div>
         </div>
         <div className="card">
           <div className="card-title">{t("transparency.head")}</div>
           <div className="mono" style={{ marginTop: 10, wordBreak: "break-all" }}>
-            {log.data?.head || "—"}
+            {log.data?.head || " - "}
           </div>
           {log.data?.head && (
             <div style={{ marginTop: 8 }}>
@@ -52,7 +52,7 @@ export default function Transparency() {
         </div>
         <div className="card">
           <div className="card-title">{t("transparency.algorithm")}</div>
-          <div className="card-value mono">{log.data?.algorithm ?? "—"}</div>
+          <div className="card-value mono">{log.data?.algorithm ?? " - "}</div>
           <div className="card-hint">{log.data?.chain}</div>
         </div>
       </div>

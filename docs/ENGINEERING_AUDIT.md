@@ -3,8 +3,8 @@
 **Date:** 2026-12-02  
 **Repository:** https://github.com/bluedock/hormoz-ssl  
 **Auditor:** Principal Software Architect / Senior Go Engineer  
-**Scope:** Complete repository — Go backend, React/TypeScript frontend, database schema, deployment, CI/CD, installers  
-**Status:** Phase 1 — Understand Before Changing (COMPLETE)
+**Scope:** Complete repository  -  Go backend, React/TypeScript frontend, database schema, deployment, CI/CD, installers  
+**Status:** Phase 1  -  Understand Before Changing (COMPLETE)
 
 > This document is the record of the review of 2026-12-02 and keeps its
 > findings as they were written. The state of every item today is in
@@ -62,7 +62,7 @@ Each finding includes: severity, affected component/file, technical explanation,
 
 ## Detailed Findings
 
-### FINDING 1 — Critical: API Keys Hashed with Plain SHA-256
+### FINDING 1  -  Critical: API Keys Hashed with Plain SHA-256
 
 **Component:** `backend/internal/auth/auth.go` (GenerateAPIKey, HashAPIKey)  
 **Component:** `backend/internal/store/queries.go` (StoreAPIKey, LookupAPIKey)
@@ -83,7 +83,7 @@ Replace SHA-256 with Argon2id for API key hashing, using a per-key random salt s
 
 ---
 
-### FINDING 2 — Critical: No Password Reset / Account Recovery Workflow
+### FINDING 2  -  Critical: No Password Reset / Account Recovery Workflow
 
 **Component:** `backend/internal/api/handlers_auth.go`  
 **Component:** `backend/internal/store/queries.go`
@@ -96,8 +96,8 @@ The sole administrator forgets their password and loses their MFA device. There 
 
 **Remediation:**  
 Implement a password reset flow:
-1. `POST /api/v1/auth/password/reset/request` — accepts email/username, generates a time-limited, single-use reset token stored in the database (hashed), sends it via email (SMTP already configured).
-2. `POST /api/v1/auth/password/reset/confirm` — accepts the token and new password, validates the token (hashed comparison, expiry, single-use), updates the password hash, and revokes all sessions.
+1. `POST /api/v1/auth/password/reset/request`  -  accepts email/username, generates a time-limited, single-use reset token stored in the database (hashed), sends it via email (SMTP already configured).
+2. `POST /api/v1/auth/password/reset/confirm`  -  accepts the token and new password, validates the token (hashed comparison, expiry, single-use), updates the password hash, and revokes all sessions.
 3. Rate-limit reset requests to prevent enumeration and abuse.
 4. For MFA loss recovery: admin-assisted reset with audit logging and a waiting period.
 
@@ -109,7 +109,7 @@ Implement a password reset flow:
 
 ---
 
-### FINDING 3 — Critical: Keyring Key Derivation Uses Fixed Static Salt
+### FINDING 3  -  Critical: Keyring Key Derivation Uses Fixed Static Salt
 
 **Component:** `backend/internal/crypto/keyring.go` (deriveKeyringKey)  
 **Component:** `backend/internal/crypto/backend.go` (deriveKey)
@@ -133,7 +133,7 @@ Generate a random 16-byte salt at installation time, store it alongside the encr
 
 ---
 
-### FINDING 4 — High: No Session Regeneration / Fixation Protection on Login
+### FINDING 4  -  High: No Session Regeneration / Fixation Protection on Login
 
 **Component:** `backend/internal/api/handlers_auth.go` (handleLogin)  
 **Component:** `backend/internal/store/queries.go` (CreateSession)
@@ -155,7 +155,7 @@ An attacker who can influence or predict session identifiers (e.g., through a si
 
 ---
 
-### FINDING 5 — High: MFA Pending Challenges Stored In-Memory Only
+### FINDING 5  -  High: MFA Pending Challenges Stored In-Memory Only
 
 **Component:** `backend/internal/api/mfa_verify.go` (s.mfaPending map, issueMFAChallenge)  
 **Component:** `backend/internal/api/server.go` (Server.mfaPending field)
@@ -179,7 +179,7 @@ Store pending MFA challenges in the database (a `mfa_challenges` table with toke
 
 ---
 
-### FINDING 6 — High: Argon2id Parameters at OWASP Minimum
+### FINDING 6  -  High: Argon2id Parameters at OWASP Minimum
 
 **Component:** `backend/internal/auth/auth.go` (argonTime, argonMemory, argonThreads, argonKeyLen)  
 **Component:** `backend/internal/crypto/backend.go` (deriveKey)
@@ -200,7 +200,7 @@ Increase parameters to at least `m=256MB, t=4, p=1` or higher, balancing securit
 
 ---
 
-### FINDING 7 — High: Role Permissions Not Invalidated on Role Change
+### FINDING 7  -  High: Role Permissions Not Invalidated on Role Change
 
 **Component:** `backend/internal/api/server.go` (authenticate → RolePermissions)  
 **Component:** `backend/internal/api/handlers_misc.go` (handleUpdateUser)
@@ -220,7 +220,7 @@ On any role or permission change, revoke all active sessions for that user (`Rev
 
 ---
 
-### FINDING 8 — High: Rate Limiter Is In-Memory Only
+### FINDING 8  -  High: Rate Limiter Is In-Memory Only
 
 **Component:** `backend/internal/api/server.go` (rateLimiter struct, Middleware)
 
@@ -243,7 +243,7 @@ Replace the in-memory limiter with a distributed rate limiter backed by Redis or
 
 ---
 
-### FINDING 9 — High: Database Migrations Use PostgreSQL-Specific Types
+### FINDING 9  -  High: Database Migrations Use PostgreSQL-Specific Types
 
 **Component:** `database/migrations/0001_init.sql`  
 **Component:** `backend/internal/store/store.go` (Migrate)
@@ -265,7 +265,7 @@ Either:
 
 ---
 
-### FINDING 10 — Medium: No Key Rotation Mechanism
+### FINDING 10  -  Medium: No Key Rotation Mechanism
 
 **Component:** `backend/internal/crypto/backend.go` (NewSealer, MigratingSealer)  
 **Component:** `backend/internal/config/config.go` (JWTSecret, KeyringSecret)
@@ -277,7 +277,7 @@ The JWT signing secret (`HORMOZ_JWT_SECRET`) and keyring encryption secret (`HOR
 - Maintain multiple key versions for backward compatibility during rotation.
 
 **Exploitation Scenario:**  
-If `HORMOZ_JWT_SECRET` is leaked, the attacker can forge arbitrary admin sessions indefinitely. There is no way to invalidate the old key without changing the environment variable and restarting (which invalidates all sessions — potentially desirable but not graceful). If `HORMOZ_KEYRING_SECRET` is leaked, all encrypted private keys in `issued_keys` and TOTP secrets are permanently compromised with no re-encryption path.
+If `HORMOZ_JWT_SECRET` is leaked, the attacker can forge arbitrary admin sessions indefinitely. There is no way to invalidate the old key without changing the environment variable and restarting (which invalidates all sessions  -  potentially desirable but not graceful). If `HORMOZ_KEYRING_SECRET` is leaked, all encrypted private keys in `issued_keys` and TOTP secrets are permanently compromised with no re-encryption path.
 
 **Remediation:**  
 Implement key versioning:
@@ -290,7 +290,7 @@ Implement key versioning:
 
 ---
 
-### FINDING 11 — Medium: Session TTL Default of 12 Hours
+### FINDING 11  -  Medium: Session TTL Default of 12 Hours
 
 **Component:** `backend/internal/config/config.go` (SessionTTL default 12*time.Hour)
 
@@ -309,7 +309,7 @@ Reduce default session TTL to 1 hour (or 30 minutes for high-security deployment
 
 ---
 
-### FINDING 12 — Medium: No Account Unlock Mechanism
+### FINDING 12  -  Medium: No Account Unlock Mechanism
 
 **Component:** `backend/internal/store/queries.go` (RecordLoginFailure, locked_until)  
 **Component:** `backend/internal/api/handlers_auth.go` (handleLogin)
@@ -330,7 +330,7 @@ An attacker performs a credential stuffing attack, locking accounts. Legitimate 
 
 ---
 
-### FINDING 13 — Medium: CORS Origin Reflection
+### FINDING 13  -  Medium: CORS Origin Reflection
 
 **Component:** `backend/internal/api/server.go` (originAllowed, cors)
 
@@ -338,7 +338,7 @@ An attacker performs a credential stuffing attack, locking accounts. Legitimate 
 The CORS middleware reflects the `Origin` header back as `Access-Control-Allow-Origin` if it appears in `AllowedOrigins`. While `*` is rejected when credentials are used, the list is loaded from `HORMOZ_ALLOWED_ORIGINS` at startup and never validated for correctness. If an operator adds a malicious or overly broad origin, the platform will trust it.
 
 **Exploitation Scenario:**  
-A misconfigured `AllowedOrigins` includes `https://attacker.com`. The attacker's site can make authenticated requests to the Hormoz SSL API using the victim's stored JWT (if the frontend stores it in a way accessible to cross-origin requests, e.g., not in HttpOnly cookies — and indeed the frontend stores it in localStorage, making it accessible to JavaScript on the attacker's site via XSS).
+A misconfigured `AllowedOrigins` includes `https://attacker.com`. The attacker's site can make authenticated requests to the Hormoz SSL API using the victim's stored JWT (if the frontend stores it in a way accessible to cross-origin requests, e.g., not in HttpOnly cookies  -  and indeed the frontend stores it in localStorage, making it accessible to JavaScript on the attacker's site via XSS).
 
 **Remediation:**  
 - Require explicit allowlist with exact-match only (already implemented) but add startup validation that origins are valid URLs with https scheme (except localhost for development).
@@ -350,7 +350,7 @@ A misconfigured `AllowedOrigins` includes `https://attacker.com`. The attacker's
 
 ---
 
-### FINDING 14 — Medium: No Secrets Rotation / Re-Encryption Workflow
+### FINDING 14  -  Medium: No Secrets Rotation / Re-Encryption Workflow
 
 **Component:** `backend/internal/crypto/keyring.go`  
 **Component:** `backend/internal/api/seal.go`
@@ -373,13 +373,13 @@ Implement a `hz-admin rekey` command (or API endpoint) that:
 
 ---
 
-### FINDING 15 — Medium: Audit Log Does Not Capture Request Bodies
+### FINDING 15  -  Medium: Audit Log Does Not Capture Request Bodies
 
 **Component:** `backend/internal/api/server.go` (auditEvent)  
 **Component:** `backend/internal/audit/audit.go`
 
 **Technical Explanation:**  
-The `auditEvent` function records action, resource, resourceID, status, IP, user agent, and details map — but does not include the HTTP request body. For a CA platform, this means sensitive operations (certificate issuance with domain names, password changes, key generation) are not fully auditable at the request level.
+The `auditEvent` function records action, resource, resourceID, status, IP, user agent, and details map  -  but does not include the HTTP request body. For a CA platform, this means sensitive operations (certificate issuance with domain names, password changes, key generation) are not fully auditable at the request level.
 
 **Exploitation Scenario:**  
 An administrator issues a certificate for an unauthorized domain. The audit log records "certificates.issue" but not which domain was requested, making forensic investigation incomplete.
@@ -393,7 +393,7 @@ An administrator issues a certificate for an unauthorized domain. The audit log 
 
 ---
 
-### FINDING 16 — Medium: Build / Supply Chain Concerns
+### FINDING 16  -  Medium: Build / Supply Chain Concerns
 
 **Component:** `backend/go.mod` (go 1.18, go-sqlite3, golang.org/x/crypto v0.31.0)  
 **Component:** `.github/workflows/ci.yml` (go-version 1.24 mismatch)
@@ -418,7 +418,7 @@ A security vulnerability in `go-sqlite3` or `golang.org/x/crypto` is disclosed. 
 
 ---
 
-### FINDING 17 — Low: HSTS Preload Directive Without Preload Registration
+### FINDING 17  -  Low: HSTS Preload Directive Without Preload Registration
 
 **Component:** `backend/internal/api/server.go` (securityHeaders)
 
@@ -438,7 +438,7 @@ An operator deploys with `preload` and later needs to disable HTTPS (e.g., for i
 
 ---
 
-### FINDING 18 — Low: Raw Error Strings in Some Responses
+### FINDING 18  -  Low: Raw Error Strings in Some Responses
 
 **Component:** Multiple handlers (handleLogin, handleChangePassword, handleMFAConfirm, etc.)
 
@@ -463,8 +463,8 @@ An attacker triggers database errors and observes the raw error messages to lear
 
 | Document Claim | Actual Implementation | Risk |
 |---|---|---|
-| "SQLite support — Local development without PostgreSQL" | Migrations use PostgreSQL-only types; will fail on SQLite | Deployment failure |
-| "No Docker Required — Standalone binary" | True, but requires PostgreSQL in production (SQLite migrations broken) | Operational complexity |
+| "SQLite support  -  Local development without PostgreSQL" | Migrations use PostgreSQL-only types; will fail on SQLite | Deployment failure |
+| "No Docker Required  -  Standalone binary" | True, but requires PostgreSQL in production (SQLite migrations broken) | Operational complexity |
 | "PKCS#11 support (YubiHSM, SoftHSM)" | Implemented in `crypto/backend.go` and `keyring_pkcs11.go` | Partially implemented, not tested |
 | "Rate limiting per IP, per-endpoint, per-API-key" | In-memory only; API key limiting not fully implemented | Ineffective in production |
 | "Session revocation on password change" | Implemented and functional | OK |

@@ -31,10 +31,10 @@ export default function Dashboard() {
       {overview.error && <div className="alert alert-error">{overview.error}</div>}
 
       <div className="grid grid-4" style={{ marginBottom: 18 }}>
-        <Card title={t("overview.active")} value={s?.active_certificates ?? "—"} tone="ok" hint="currently valid" />
-        <Card title={t("overview.expiring")} value={s?.expiring_soon ?? "—"} tone="warn" hint="within 30 days" />
-        <Card title={t("overview.revoked")} value={s?.revoked_certificates ?? "—"} tone="danger" hint="all time" />
-        <Card title={t("overview.domains")} value={s?.total_domains ?? "—"} tone="accent" hint={`${s?.active_domains ?? 0} active`} />
+        <Card title={t("overview.active")} value={s?.active_certificates ?? " - "} tone="ok" hint="currently valid" />
+        <Card title={t("overview.expiring")} value={s?.expiring_soon ?? " - "} tone="warn" hint="within 30 days" />
+        <Card title={t("overview.revoked")} value={s?.revoked_certificates ?? " - "} tone="danger" hint="all time" />
+        <Card title={t("overview.domains")} value={s?.total_domains ?? " - "} tone="accent" hint={`${s?.active_domains ?? 0} active`} />
       </div>
 
       <div className="grid grid-2">
@@ -61,15 +61,15 @@ export default function Dashboard() {
           <div className="card-title">Totals</div>
           <dl className="kv" style={{ marginTop: 12 }}>
             <dt>Certificates issued</dt>
-            <dd>{s?.total_certificates ?? "—"}</dd>
+            <dd>{s?.total_certificates ?? " - "}</dd>
             <dt>Expired</dt>
-            <dd>{s?.expired_certificates ?? "—"}</dd>
+            <dd>{s?.expired_certificates ?? " - "}</dd>
             <dt>ACME accounts</dt>
-            <dd>{s?.acme_accounts ?? "—"}</dd>
+            <dd>{s?.acme_accounts ?? " - "}</dd>
             <dt>Users</dt>
-            <dd>{s?.users ?? "—"}</dd>
+            <dd>{s?.users ?? " - "}</dd>
             <dt>Revocations (30 days)</dt>
-            <dd>{s?.revocations_30d ?? "—"}</dd>
+            <dd>{s?.revocations_30d ?? " - "}</dd>
           </dl>
         </div>
       </div>
