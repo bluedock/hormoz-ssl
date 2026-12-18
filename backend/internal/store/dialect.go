@@ -14,11 +14,16 @@ import (
 // registers the now() function that PostgreSQL provides natively.
 const sqliteDriver = "sqlite3-hormoz"
 
+// The first format that the driver parses and writes. Spelled out here so
+// the code also compiles with CGO_ENABLED=0, where the driver is only a
+// stub and does not export its timestamp formats.
+const sqliteTimestampFormat = "2006-01-02 15:04:05.999999999-07:00"
+
 func init() {
 	sql.Register(sqliteDriver, &sqlite3.SQLiteDriver{
 		ConnectHook: func(conn *sqlite3.SQLiteConn) error {
 			return conn.RegisterFunc("now", func() string {
-				return time.Now().UTC().Format(sqlite3.SQLiteTimestampFormats[0])
+				return time.Now().UTC().Format(sqliteTimestampFormat)
 			}, true)
 		},
 	})
@@ -74,10 +79,8 @@ func IsDuplicateKey(err error) bool {
 	if errors.As(err, &pqErr) {
 		return pqErr.Code == "23505"
 	}
-	var sqliteErr sqlite3.Error
-	if errors.As(err, &sqliteErr) {
-		return sqliteErr.ExtendedCode == sqlite3.ErrConstraintUnique ||
-			sqliteErr.ExtendedCode == sqlite3.ErrConstraintPrimaryKey
+	if isSQLiteDuplicateKey(err) {
+		return true
 	}
 	return false
 }
