@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -66,13 +67,17 @@ func main() {
 		audience:    aud,
 		kid:         kid,
 		key:         key,
+		token:       os.Getenv("HORMOZ_SSH_AGENT_TOKEN"),
 		client:      &http.Client{Timeout: 60 * time.Second},
+	}
+	if agent.token == "" {
+		slog.Warn("HORMOZ_SSH_AGENT_TOKEN is not set; /sign and /ca-key are unauthenticated")
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", agent.handleHealth)
-	mux.HandleFunc("/sign", agent.handleSign)
-	mux.HandleFunc("/ca-key", agent.handleCAKey)
+	mux.HandleFunc("/sign", agent.requireAuth(agent.handleSign))
+	mux.HandleFunc("/ca-key", agent.requireAuth(agent.handleCAKey))
 
 	slog.Info("the agent of the ssh started", "address", *addr, "provisioner", *provisioner, "kid", kid)
 	server := &http.Server{
@@ -92,7 +97,23 @@ type agent struct {
 	audience    string
 	kid         string
 	key         *ecdsa.PrivateKey
+	token       string
 	client      *http.Client
+}
+
+func (a *agent) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.token != "" {
+			authHeader := r.Header.Get("Authorization")
+			const prefix = "Bearer "
+			if !strings.HasPrefix(authHeader, prefix) ||
+				subtle.ConstantTimeCompare([]byte(authHeader[len(prefix):]), []byte(a.token)) != 1 {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid agent token")
+				return
+			}
+		}
+		next(w, r)
+	}
 }
 
 func (a *agent) handleHealth(w http.ResponseWriter, r *http.Request) {

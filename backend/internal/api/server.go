@@ -60,10 +60,11 @@ type Server struct {
 
 	// notifier reports security events. It is injected by main together with
 	// the mailer used by the renewal engine.
-	notifier notifySender
-	notifyTo []string
-	notifyMu sync.Mutex
-	notifyAt map[string]time.Time
+	notifier       notifySender
+	notifyTo       []string
+	notifyMu       sync.Mutex
+	notifyAt       map[string]time.Time
+	transparencyMu sync.Mutex
 }
 
 // notifySender is the part of the mailer the API needs. Keeping the interface
@@ -113,6 +114,7 @@ func New(cfg *config.Config, st *store.Store, au *audit.Recorder, caClient *ca.C
 	// happens in the proxy, before the request reaches the authority.
 	s.acmeProxy.eab = s.verifyEAB
 	s.acmeProxy.bind = s.bindEAB
+	s.acmeProxy.release = s.releaseEAB
 
 	// The agent of the ssh. It sits on the internal network of the
 	// stack and holds the key of the provisioner that signs the
@@ -645,7 +647,7 @@ func (s *Server) notifySecurityEvent(r *http.Request, action, detail string) {
 
 	// Copy the request data before the goroutine starts: handlers may return
 	// and the server may recycle the request at any moment.
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	id := requestIDFrom(r)
 	to := append([]string(nil), s.notifyTo...)
 	go func() {
@@ -671,7 +673,7 @@ func (s *Server) requestLogger(next http.Handler) http.Handler {
 		slog.Info("http",
 			"method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
-			"ip", clientIP(r), "request_id", requestIDFrom(r))
+			"ip", s.clientIP(r), "request_id", requestIDFrom(r))
 	})
 }
 
@@ -807,7 +809,7 @@ func (s *Server) auditEvent(r *http.Request, p *Principal, action, resource, res
 	withID["request_id"] = requestIDFrom(r)
 	ev := audit.Event{
 		Action: action, Resource: resource, ResourceID: resourceID, Status: status,
-		IPAddress: clientIP(r), UserAgent: r.UserAgent(), Details: withID,
+		IPAddress: s.clientIP(r), UserAgent: r.UserAgent(), Details: withID,
 	}
 	if p != nil {
 		ev.ActorID = &p.UserID
@@ -882,7 +884,7 @@ func (rl *rateLimiter) StartJanitor() {
 			select {
 			case <-rl.done:
 				return
-			case <-time.After(5 * time.Minute):
+			case <-ticker.C:
 				rl.cleanupStaleVisitors()
 			}
 		}
@@ -912,7 +914,7 @@ func (rl *rateLimiter) allow(key, path string) bool {
 	v, ok := rl.visitors[key]
 	if !ok {
 		v = &visitor{
-			tokens:         float64(rl.globalBurst) - 1,
+			tokens:         float64(rl.globalBurst),
 			last:           now,
 			endpointTokens: make(map[string]float64),
 			endpointLast:   make(map[string]time.Time),
@@ -935,7 +937,7 @@ func (rl *rateLimiter) allow(key, path string) bool {
 	if epLimit, ok := rl.endpointLimits[path]; ok {
 		etokens, ok := v.endpointTokens[path]
 		if !ok {
-			etokens = float64(epLimit.burst) - 1
+			etokens = float64(epLimit.burst)
 			v.endpointTokens[path] = etokens
 			v.endpointLast[path] = now
 		} else {
@@ -981,7 +983,7 @@ func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_report", "malformed CSP report")
 		return
 	}
-	slog.Warn("csp violation", "report", report, "ip", clientIP(r), "ua", r.UserAgent())
+	slog.Warn("csp violation", "report", report, "ip", s.clientIP(r), "ua", r.UserAgent())
 	writeJSON(w, http.StatusOK, map[string]any{"status": "received"})
 }
 

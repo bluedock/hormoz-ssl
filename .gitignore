@@ -18,6 +18,8 @@ hz-unseal
 ca/step-ca/
 ca/public/
 ca/certs/
+ca/trust/
+ca/ssh-sign/
 ca/eab.key
 ca/revocation/intermediate_ca_key
 ca/ssh-sign/provisioner_key.pem

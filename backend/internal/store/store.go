@@ -89,10 +89,12 @@ func Open(dsn string) (*Store, error) {
 		}
 		select {
 		case <-ctx.Done():
+			_ = db.Close()
 			return nil, fmt.Errorf("database unreachable: %w", lastErr)
 		case <-time.After(time.Second):
 		}
 	}
+	_ = db.Close()
 	return nil, fmt.Errorf("database unreachable: %w", lastErr)
 }
 
@@ -118,12 +120,20 @@ func (s *Store) Migrate() error {
 	for rows.Next() {
 		var v string
 		if err := rows.Scan(&v); err != nil {
+			rowsErr := rows.Err()
 			rows.Close()
+			if rowsErr != nil {
+				return rowsErr
+			}
 			return err
 		}
 		applied[v] = true
 	}
+	rowsErr := rows.Err()
 	rows.Close()
+	if rowsErr != nil {
+		return rowsErr
+	}
 
 	entries, err := s.migrationFS.ReadDir(s.migrationDir)
 	if err != nil {

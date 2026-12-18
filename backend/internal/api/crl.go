@@ -14,6 +14,10 @@ import (
 
 // handleCRL serves the certificate revocation list.
 func (s *Server) handleCRL(w http.ResponseWriter, r *http.Request) {
+	if s.crlServer == nil {
+		writeError(w, http.StatusServiceUnavailable, "crl_unavailable", "CRL service is not enabled")
+		return
+	}
 	der, next, err := s.crlServer.CRL(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "crl_unavailable", err.Error())
@@ -37,6 +41,10 @@ func (s *Server) crlGenerator() crl.Generator {
 
 // handleCRLPem serves the CRL in PEM, which is what most clients expect.
 func (s *Server) handleCRLPem(w http.ResponseWriter, r *http.Request) {
+	if s.crlServer == nil {
+		writeError(w, http.StatusServiceUnavailable, "crl_unavailable", "CRL service is not enabled")
+		return
+	}
 	der, next, err := s.crlServer.CRL(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "crl_unavailable", err.Error())

@@ -123,7 +123,7 @@ func (s *Server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 	// The challenge is claimed and the session is written in one
 	// transaction. A code that is sent twice therefore leads to one
 	// session only.
-	if err := s.store.ClaimMFAChallengeForSession(r.Context(), tokenHash, sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+	if err := s.store.ClaimMFAChallengeForSession(r.Context(), tokenHash, sessionID, u.ID, s.clientIP(r), r.UserAgent(), exp); err != nil {
 		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "challenge_claimed", "mfa": true})
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")
 		return
@@ -295,7 +295,7 @@ func (s *Server) handleMFAConfirmWithToken(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not issue token")
 		return
 	}
-	if err := s.store.CreateSession(r.Context(), sessionID, u.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+	if err := s.store.CreateSession(r.Context(), sessionID, u.ID, s.clientIP(r), r.UserAgent(), exp); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
 		return
 	}

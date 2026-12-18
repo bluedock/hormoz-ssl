@@ -248,7 +248,9 @@ func (s *Store) LookupAPIKeyByPrefix(ctx context.Context, prefix string) ([]APIK
 		SELECT k.id, k.user_id, r.name, CAST(k.scopes AS TEXT), k.key_hash
 		FROM api_keys k JOIN users u ON u.id = k.user_id JOIN roles r ON r.id = u.role_id
 		WHERE k.prefix = $1 AND k.revoked_at IS NULL
-		  AND (k.expires_at IS NULL OR k.expires_at > now())`, prefix)
+		  AND (k.expires_at IS NULL OR k.expires_at > now())
+		  AND u.status = 'active'
+		  AND (u.locked_until IS NULL OR u.locked_until <= now())`, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -559,7 +561,7 @@ func (s *Store) ClaimMFAChallengeForSession(ctx context.Context, tokenHash, sess
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO sessions (id, user_id, ip_address, user_agent, expires_at)
-		VALUES ($1, $2, $3, $4, $5)`, sessionID, userID, ip, ua, expiresAt); err != nil {
+		VALUES ($1, $2, $3, $4, $5)`, sessionID, userID, ip, ua, expiresAt.UTC()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -612,6 +614,7 @@ func (s *Store) ClaimMFAEnrollmentToken(ctx context.Context, tokenHash string) (
 	err := s.DB.QueryRowContext(ctx, `
 		UPDATE mfa_enrollment_tokens SET used_at = now()
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id`, tokenHash).Scan(&userID)
 	return userID, err
 }
@@ -627,6 +630,7 @@ func (s *Store) ClaimMFAEnrollmentAndEnable(ctx context.Context, tokenHash, seal
 	err = tx.QueryRowContext(ctx, `
 		UPDATE mfa_enrollment_tokens SET used_at = now()
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id`, tokenHash).Scan(&userID)
 	if err != nil {
 		return 0, err
@@ -645,7 +649,8 @@ func (s *Store) ValidateMFAEnrollmentToken(ctx context.Context, tokenHash string
 	var userID int
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT user_id FROM mfa_enrollment_tokens
-		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, tokenHash).Scan(&userID)
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts`, tokenHash).Scan(&userID)
 	return userID, err
 }
 
@@ -653,13 +658,19 @@ func (s *Store) ValidateMFAEnrollmentToken(ctx context.Context, tokenHash string
 // and invalidates it if max attempts exceeded. Returns the user ID and whether
 // the token was invalidated.
 func (s *Store) RecordMFAEnrollmentFailure(ctx context.Context, tokenHash string) (int, bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var userID int
 	var failedAttempts, maxFailedAttempts int
-	err := s.DB.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		UPDATE mfa_enrollment_tokens
 		SET failed_attempts = failed_attempts + 1,
 		    last_failed_at = now()
 		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		  AND failed_attempts < max_failed_attempts
 		RETURNING user_id, failed_attempts, max_failed_attempts`,
 		tokenHash).Scan(&userID, &failedAttempts, &maxFailedAttempts)
 	if err != nil {
@@ -667,9 +678,14 @@ func (s *Store) RecordMFAEnrollmentFailure(ctx context.Context, tokenHash string
 	}
 	invalidate := failedAttempts >= maxFailedAttempts
 	if invalidate {
-		_, _ = s.DB.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
 			UPDATE mfa_enrollment_tokens SET used_at = now()
-			WHERE token_hash = $1`, tokenHash)
+			WHERE token_hash = $1`, tokenHash); err != nil {
+			return 0, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
 	}
 	return userID, invalidate, nil
 }
@@ -1026,6 +1042,9 @@ func (s *Store) SaveOrder(ctx context.Context, orderURL string, accountID *int, 
 
 // ListOrders returns recent ACME orders.
 func (s *Store) ListOrders(ctx context.Context, limit int) ([]ACMEOrder, error) {
+	if limit <= 0 {
+		limit = 100
+	}
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, order_url, account_id, status, CAST(identifiers AS TEXT), created_at
 		FROM acme_orders ORDER BY id DESC LIMIT $1`, limit)
@@ -1060,7 +1079,7 @@ func (s *Store) SaveChallenge(ctx context.Context, challengeURL string, authzID 
 // ListChallenges returns the challenges of an order.
 func (s *Store) ListChallenges(ctx context.Context, orderID int) ([]ACMEChallenge, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT ch.id, ch.challenge_url, ch.type, ch.status, ch.token, ch.validated_at
+		SELECT ch.id, ch.challenge_url, ch.type, ch.status, COALESCE(ch.token, ''), ch.validated_at
 		FROM acme_challenges ch
 		JOIN acme_authorizations a ON a.id = ch.authz_id
 		JOIN acme_orders o ON o.id = a.order_id
@@ -1198,16 +1217,18 @@ func (s *Store) GetOriginalCertificatePEM(ctx context.Context, id int64) (string
 // GetDomainByID loads a domain by its identifier.
 func (s *Store) GetDomainByID(ctx context.Context, id int) (*Domain, error) {
 	var d Domain
+	var dnsProvider sql.NullString
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT d.id, d.name, d.status, d.verification, d.dns_provider, d.auto_renew,
 		       d.renew_before_days, d.notes, d.created_at, d.updated_at,
 		       (SELECT count(*) FROM certificates c WHERE c.domain_id = d.id)
 		FROM domains d WHERE d.id = $1`, id).
-		Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &d.DNSProvider, &d.AutoRenew,
+		Scan(&d.ID, &d.Name, &d.Status, &d.Verification, &dnsProvider, &d.AutoRenew,
 			&d.RenewBeforeDays, &d.Notes, &d.CreatedAt, &d.UpdatedAt, &d.CertificateCount)
 	if err != nil {
 		return nil, err
 	}
+	d.DNSProvider = dnsProvider.String
 	return &d, nil
 }
 
@@ -1216,7 +1237,7 @@ func (s *Store) GetDomainByID(ctx context.Context, id int) (*Domain, error) {
 func (s *Store) AuthorizationIDByURL(ctx context.Context, url string) (int, error) {
 	var id int
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id FROM acme_authorizations WHERE authorization_url = $1`, url).Scan(&id)
+		`SELECT id FROM acme_authorizations WHERE authz_url = $1`, url).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

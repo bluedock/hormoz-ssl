@@ -26,12 +26,9 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 COPY --from=build /out/hz-ssh-agent /usr/local/bin/hz-ssh-agent
 
-# The root of the authority goes into the trust of the agent, so the
-# connection to the authority is checked and not blind. The certificate
-# lives in ca/trust; ca/certs does not exist in the repository.
-COPY ca/trust/root_ca.crt /usr/local/share/ca-certificates/hormoz-root.crt
-RUN apk add --no-cache ca-certificates >/dev/null 2>&1 \
-    && update-ca-certificates
+# The trust of the agent is set at run time: the compose file mounts the
+# root of the authority and points SSL_CERT_FILE at it, so the image does
+# not need the certificate of one deployment while it is built.
 
 # The script that starts the agent.
 RUN printf '%s\n' \

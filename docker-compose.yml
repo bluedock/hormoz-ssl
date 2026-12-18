@@ -88,7 +88,7 @@ services:
       ssh-agent:
         condition: service_started
     environment:
-      HORMOZ_PUBLIC_ACME_URL: ${HORMOZ_PUBLIC_ACME_URL:-https://109.70.74.40:9443}
+      HORMOZ_PUBLIC_ACME_URL: ${HORMOZ_PUBLIC_ACME_URL:?HORMOZ_PUBLIC_ACME_URL is required}
       # The warnings about the certificates that end soon. When no server
       # of mail is configured, the messages go to the log of the service.
       HORMOZ_SMTP_HOST: ${HORMOZ_SMTP_HOST:-}
@@ -110,6 +110,7 @@ services:
       HORMOZ_STEP_CA_TRUST_FILES: /etc/hormoz/ca/root_ca.crt,/etc/hormoz/ca/intermediate_ca.crt
       HORMOZ_JWT_SECRET: ${HORMOZ_JWT_SECRET:?HORMOZ_JWT_SECRET is required}
       HORMOZ_KEYRING_SECRET: ${HORMOZ_KEYRING_SECRET:?HORMOZ_KEYRING_SECRET is required}
+      HORMOZ_KEYRING_SALT: ${HORMOZ_KEYRING_SALT:?HORMOZ_KEYRING_SALT is required}
       HORMOZ_BOOTSTRAP_ADMIN_USER: ${HORMOZ_BOOTSTRAP_ADMIN_USER:-admin}
       HORMOZ_BOOTSTRAP_ADMIN_EMAIL: ${HORMOZ_BOOTSTRAP_ADMIN_EMAIL:-admin@hormoz-ssl.local}
       HORMOZ_BOOTSTRAP_ADMIN_PASSWORD: ${HORMOZ_BOOTSTRAP_ADMIN_PASSWORD:?HORMOZ_BOOTSTRAP_ADMIN_PASSWORD is required}
@@ -187,10 +188,17 @@ services:
       - -provisioner=ssh-sign
       - -key-file=/home/ssh-sign/provisioner_key.pem
       - -jwk-file=/home/ssh-sign/provisioner_jwk.json
+    environment:
+      # Go reads the bundle of trusted roots from here, so the connection
+      # to the authority is checked and not blind.
+      SSL_CERT_FILE: /etc/hormoz/ca/root_ca.crt
     volumes:
       # The key of the provisioner that signs the certificates of the ssh.
       # The directory is read only and belongs to the user of the authority.
       - ./ca/ssh-sign:/home/ssh-sign:ro
+      # The root of the authority, copied here by scripts/bootstrap.sh, so
+      # the trust of the agent is set at run time and not at build time.
+      - ./ca/public:/etc/hormoz/ca:ro
     networks:
       - hormoz-app
       - hormoz-data
@@ -237,7 +245,7 @@ services:
           - ${HORMOZ_CA_DNS:-ca.hormoz-ssl.local}
           # The address of the proxy, so a certificate that carries the
           # address as a subject alternative name can be validated too.
-          - ${HORMOZ_PUBLIC_IP:-109.70.74.40}
+          - ${HORMOZ_PUBLIC_IP:?HORMOZ_PUBLIC_IP is required}
           # The domain that the integration suite uses. Without the alias
           # the CA cannot validate it, and the renewal of those
           # certificates would fail.

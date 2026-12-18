@@ -297,6 +297,15 @@ func (s *Server) bindEAB(ctx context.Context, kid string) {
 	}
 }
 
+func (s *Server) releaseEAB(ctx context.Context, kid string) {
+	if kid == "" {
+		return
+	}
+	if err := s.store.ReleaseEABKey(ctx, kid); err != nil {
+		slog.Warn("could not release an unused EAB key", "kid", kid, "error", err)
+	}
+}
+
 // randomIdentifier makes an identifier of the platform.
 func randomIdentifier(prefix string) (string, error) {
 	buf := make([]byte, 12)

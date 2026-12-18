@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -67,6 +68,24 @@ func (s *Store) GetTransparencyEntry(ctx context.Context, serial string) (*Trans
 		FROM transparency_entries WHERE serial_number = $1`, serial).
 		Scan(&e.ID, &e.Serial, &e.Subject, &e.Issuer, &e.NotBefore, &e.NotAfter,
 			&e.LeafHash, &e.PreviousHash, &e.EntryHash, &e.Timestamp)
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+// LatestTransparencyEntry returns the most recent entry in the transparency log, or nil if empty.
+func (s *Store) LatestTransparencyEntry(ctx context.Context) (*TransparencyEntry, error) {
+	var e TransparencyEntry
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, serial_number, subject, issuer, not_before, not_after,
+		       leaf_hash, previous_hash, entry_hash, created_at
+		FROM transparency_entries ORDER BY id DESC LIMIT 1`).
+		Scan(&e.ID, &e.Serial, &e.Subject, &e.Issuer, &e.NotBefore, &e.NotAfter,
+			&e.LeafHash, &e.PreviousHash, &e.EntryHash, &e.Timestamp)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

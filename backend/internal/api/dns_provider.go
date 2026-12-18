@@ -61,7 +61,8 @@ func (s *Server) newDNSProvider(ctx context.Context, d *store.Domain) (dnsProvid
 		// token. Use it for this challenge, then write it back sealed so the
 		// cleartext does not survive the next read.
 		slog.Warn("sealing a legacy plaintext DNS credential", "domain_id", d.ID)
-		sealed, err := sealKey(s.keyring, []byte(settings.Token))
+		plaintextToken := settings.Token
+		sealed, err := sealKey(s.keyring, []byte(plaintextToken))
 		if err != nil {
 			return nil, fmt.Errorf("could not seal the token of the DNS provider: %w", err)
 		}
@@ -71,7 +72,7 @@ func (s *Server) newDNSProvider(ctx context.Context, d *store.Domain) (dnsProvid
 				slog.Warn("could not store the sealed DNS credential", "domain_id", d.ID, "error", err)
 			}
 		}
-		return s.buildDNSProvider(settings.Provider, settings.Token, settings.Zone)
+		return s.buildDNSProvider(settings.Provider, plaintextToken, settings.Zone)
 	}
 	token, err := openKey(s.keyring, settings.Token)
 	if err != nil {

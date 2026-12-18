@@ -77,6 +77,9 @@ func parsePrivateKey(data []byte, passphrase string) (crypto.Signer, error) {
 
 // ocspIssuer loads the CA material used to sign the OCSP responses.
 func (s *Server) ocspIssuer() (*x509.Certificate, crypto.Signer, error) {
+	if s.crlIssuer != nil && s.crlKey != nil {
+		return s.crlIssuer, s.crlKey, nil
+	}
 	certPath := s.cfg.OCSPIssuerCert
 	keyPath := s.cfg.OCSPIssuerKey
 	if certPath == "" || keyPath == "" {

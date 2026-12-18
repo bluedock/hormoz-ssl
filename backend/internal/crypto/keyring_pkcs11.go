@@ -265,7 +265,8 @@ func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC
 // fixed domain-separated block with the non-extractable token key. An
 // attacker cannot compute this key from the database or the envelope.
 func (k *PKCS11Keyring) macKey() ([]byte, error) {
-	seed := []byte("hormoz-ssl/pkcs11/hmac-key/v1")
+	// 32 bytes (2 AES blocks) so CKM_AES_ECB always receives a block-aligned input.
+	seed := []byte("hormoz-ssl/pkcs11/hmac-key/v1\x00\x00\x00")
 	key, err := k.encryptBlocks(seed)
 	if err != nil {
 		return nil, err
@@ -361,19 +362,25 @@ func pkcs7Pad(data []byte, blockSize int) []byte {
 	return out
 }
 
-// pkcs7Unpad removes the PKCS#7 padding from the data.
+// pkcs7Unpad removes the PKCS#7 padding from the data using constant-time
+// comparison and a uniform error message to avoid padding oracle leaks.
 func pkcs7Unpad(data []byte, blockSize int) ([]byte, error) {
 	if len(data) == 0 || len(data)%blockSize != 0 {
-		return nil, errors.New("pkcs11: the decrypted value has a malformed length")
+		return nil, errors.New("pkcs11: decryption failed")
 	}
 	padding := int(data[len(data)-1])
+	valid := 1
 	if padding == 0 || padding > blockSize || padding > len(data) {
-		return nil, errors.New("pkcs11: the decrypted value has a malformed padding")
+		valid = 0
+		padding = 1
 	}
-	for _, b := range data[len(data)-padding:] {
-		if int(b) != padding {
-			return nil, errors.New("pkcs11: the decrypted value has a malformed padding")
+	for i := 0; i < padding; i++ {
+		if data[len(data)-1-i] != byte(padding) {
+			valid = 0
 		}
+	}
+	if valid != 1 {
+		return nil, errors.New("pkcs11: decryption failed")
 	}
 	return data[:len(data)-padding], nil
 }

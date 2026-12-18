@@ -3,13 +3,10 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"encoding/base64"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -105,14 +102,25 @@ func NewSealer(backend Backend, secret string, pkcs11 PKCS11Config) (Sealer, fun
 		if err != nil {
 			return nil, nil, err
 		}
-		aead, err := newGCM(secret, nil)
-		if err != nil {
-			_ = kr.Close()
-			return nil, nil, err
+		var fallback *SoftwareSealer
+		if secret != "" {
+			salt, err := softwareSalt()
+			if err != nil {
+				_ = kr.Close()
+				return nil, nil, err
+			}
+			aead, err := newGCM(secret, salt)
+			if err != nil {
+				_ = kr.Close()
+				return nil, nil, err
+			}
+			fallback = &SoftwareSealer{aead: aead, salt: salt}
 		}
-		fallback := &SoftwareSealer{aead: aead, salt: nil}
 		return &MigratingSealer{Primary: kr, Fallback: fallback}, kr.Close, nil
 	case BackendSoftware, "":
+		if secret == "" {
+			return nil, nil, fmt.Errorf("keyring secret must not be empty")
+		}
 		// An empty salt would derive the same AES key on every deployment
 		// that shares a secret. Persist a random per-deployment salt.
 		salt, err := softwareSalt()
@@ -129,43 +137,26 @@ func NewSealer(backend Backend, secret string, pkcs11 PKCS11Config) (Sealer, fun
 	}
 }
 
-// softwareSalt returns the per-deployment KDF salt. HORMOZ_KEYRING_SALT
-// takes precedence; otherwise a random salt is created and persisted in the
-// configuration directory so sealed values remain openable after a restart.
+// softwareSalt returns the per-deployment KDF salt. HORMOZ_KEYRING_SALT is
+// required: a deployment that boots without it refuses to start, because a
+// salt that is generated at runtime would make every value that an earlier
+// boot sealed unreadable.
 func softwareSalt() ([]byte, error) {
-	if v := os.Getenv("HORMOZ_KEYRING_SALT"); v != "" {
-		decoded, err := base64.RawStdEncoding.DecodeString(v)
+	v := os.Getenv("HORMOZ_KEYRING_SALT")
+	if v == "" {
+		return nil, fmt.Errorf("HORMOZ_KEYRING_SALT is required (generate one with: openssl rand -base64 16)")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(v)
 		if err != nil {
 			return nil, fmt.Errorf("HORMOZ_KEYRING_SALT must be base64: %w", err)
 		}
-		return decoded, nil
 	}
-	dir := os.Getenv("HORMOZ_CONFIG_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		dir = filepath.Join(home, ".config", "hormoz-ssl")
+	if len(decoded) < 16 {
+		return nil, fmt.Errorf("HORMOZ_KEYRING_SALT must decode to at least 16 bytes, got %d", len(decoded))
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, "keyring.salt")
-	if data, err := os.ReadFile(path); err == nil {
-		salt, err := base64.RawStdEncoding.DecodeString(strings.TrimSpace(string(data)))
-		if err == nil && len(salt) >= 16 {
-			return salt, nil
-		}
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(path, []byte(base64.RawStdEncoding.EncodeToString(salt)), 0o600); err != nil {
-		return nil, fmt.Errorf("could not persist keyring salt: %w", err)
-	}
-	return salt, nil
+	return decoded, nil
 }
 
 // BackendFromEnv reads the backend selection from the environment.
@@ -252,7 +243,12 @@ func (m *MigratingSealer) Encrypt(plaintext []byte) ([]byte, []byte, error) {
 	return m.Primary.Encrypt(plaintext)
 }
 
-// Decrypt opens a ciphertext with the primary backend.
+// Decrypt opens a ciphertext with the primary backend, falling back to the
+// software backend for values encrypted before migrating to PKCS#11.
 func (m *MigratingSealer) Decrypt(ciphertext, nonce []byte) ([]byte, error) {
-	return m.Primary.Decrypt(ciphertext, nonce)
+	plain, err := m.Primary.Decrypt(ciphertext, nonce)
+	if err == nil || m.Fallback == nil {
+		return plain, err
+	}
+	return m.Fallback.Decrypt(ciphertext, nonce)
 }

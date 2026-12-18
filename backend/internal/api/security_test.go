@@ -74,7 +74,10 @@ func TestRateLimitMiddlewareLimitsByClientIP(t *testing.T) {
 		r.RemoteAddr = "192.0.2.1:1234"
 		return r
 	}
-	for i := 0; i < 2; i++ {
+	// A bucket of 3 tokens admits exactly 3 requests. It used to start at
+	// burst-1 and admitted only 2, an off-by-one that the rate-limit fix
+	// corrected.
+	for i := 0; i < 3; i++ {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req())
 		if rec.Code != http.StatusOK {
@@ -100,7 +103,7 @@ func TestRateLimitMiddlewareIgnoresUnverifiedAPIKeyHeader(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+key)
 		return r
 	}
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req("hsk_key_"+string(rune('a'+i))))
 		if rec.Code != http.StatusOK {

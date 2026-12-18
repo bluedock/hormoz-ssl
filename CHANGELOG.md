@@ -1,3 +1,27 @@
+## [1.2.2] - 2026-12-18
+
+### Security hardening and deployment fixes (Phase A)
+
+- Removed the hardcoded deployment address (109.70.74.40) from the compose
+  file, the Caddyfile, the onboarding script and the docs. The public
+  address and the ACME URL are now required settings; `install.sh` takes
+  the address of the authority with `--ca-url` or `HORMOZ_CA_URL`.
+- `bootstrap.sh` requires `HORMOZ_PUBLIC_IP` and generates a stable
+  `HORMOZ_KEYRING_SALT` and the public ACME URL. New `scripts/check-env.sh`
+  checks `.env` for completeness and leftover template placeholders.
+- The API rejects any secret that still carries the `CHANGE_ME` placeholder.
+- The software keyring refuses to start without `HORMOZ_KEYRING_SALT`,
+  accepts standard and raw base64, and requires at least 16 bytes. A
+  runtime-generated salt is no longer used, so values sealed by an earlier
+  boot stay openable.
+- Removed the committed CA material (`ca/trust`, `provisioner_jwk.json`);
+  the ssh-agent now trusts the root at run time, so images build from a
+  fresh clone.
+- Carries the debugged fixes for EAB release on failed account binding,
+  OCSP body reading, DNS credential sealing, the rate-limit bucket,
+  MFA enrollment hardening, API-key and lockout checks, the transparency
+  log, Argon2 bounds, PKCS#11 padding and timeout guards.
+
 ## [1.2.1] - 2026-12-14
 
 ### Fixes and cleanup

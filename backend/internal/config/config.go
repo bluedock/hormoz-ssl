@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -206,6 +208,9 @@ func Load() (*Config, error) {
 		if len(c.JWTSecretPrevious) < 32 {
 			return nil, fmt.Errorf("HORMOZ_JWT_SECRET_PREVIOUS must be at least 32 characters")
 		}
+		if !hasHighEntropy(c.JWTSecretPrevious) {
+			return nil, fmt.Errorf("HORMOZ_JWT_SECRET_PREVIOUS must have high entropy (use openssl rand -base64 48)")
+		}
 	}
 	if len(c.KeyringSecret) < 32 {
 		return nil, fmt.Errorf("HORMOZ_KEYRING_SECRET must be at least 32 characters")
@@ -216,6 +221,34 @@ func Load() (*Config, error) {
 	if c.AllowIPAddresses && !c.AllowWildcards {
 		// both are independent switches; no implicit coupling.
 		_ = c.AllowIPAddresses
+	}
+	// A secret that still carries the placeholder of the template means the
+	// operator never generated the real value. The platform refuses to start.
+	for _, pair := range []struct{ name, value string }{
+		{"HORMOZ_JWT_SECRET", c.JWTSecret},
+		{"HORMOZ_JWT_SECRET_PREVIOUS", c.JWTSecretPrevious},
+		{"HORMOZ_KEYRING_SECRET", c.KeyringSecret},
+		{"HORMOZ_BOOTSTRAP_ADMIN_PASSWORD", c.BootstrapAdminPass},
+		{"HORMOZ_METRICS_TOKEN", c.MetricsToken},
+		{"HORMOZ_ADMIN_PASSWORD", c.AdminPassword},
+		{"HORMOZ_SMTP_PASSWORD", c.SMTPPassword},
+	} {
+		if strings.Contains(strings.ToUpper(pair.value), "CHANGE_ME") {
+			return nil, fmt.Errorf("%s still carries the placeholder of the template; generate a real secret", pair.name)
+		}
+	}
+	// The salt of the software keyring is required and must decode to at
+	// least 16 bytes. A deployment that boots without it refuses to start,
+	// because a salt generated at runtime would make every value that an
+	// earlier boot sealed unreadable.
+	if err := validateKeyringSalt(os.Getenv("HORMOZ_KEYRING_SALT")); err != nil {
+		return nil, err
+	}
+	// Validate trusted proxies
+	for _, cidr := range c.TrustedProxy {
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			return nil, fmt.Errorf("HORMOZ_TRUSTED_PROXIES contains invalid CIDR %q: %w", cidr, err)
+		}
 	}
 	// Validate password policy
 	if c.MinPasswordLength < 12 {
@@ -230,15 +263,15 @@ func Load() (*Config, error) {
 	if c.MaxSessionsPerUser > 100 {
 		return nil, fmt.Errorf("HORMOZ_MAX_SESSIONS_PER_USER must not exceed 100")
 	}
-	// Validate Argon2 parameters (floors enforced)
-	if c.ArgonMemory < 16384 {
-		return nil, fmt.Errorf("HORMOZ_ARGON_MEMORY must be at least 16384 KB (16 MiB)")
+	// Validate Argon2 parameters (floors and ceilings enforced to prevent overflow)
+	if c.ArgonMemory < 16384 || c.ArgonMemory > 1048576 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_MEMORY must be between 16384 and 1048576 KB")
 	}
-	if c.ArgonIterations < 1 {
-		return nil, fmt.Errorf("HORMOZ_ARGON_ITERATIONS must be at least 1")
+	if c.ArgonIterations < 1 || c.ArgonIterations > 100 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_ITERATIONS must be between 1 and 100")
 	}
-	if c.ArgonParallelism < 1 {
-		return nil, fmt.Errorf("HORMOZ_ARGON_PARALLELISM must be at least 1")
+	if c.ArgonParallelism < 1 || c.ArgonParallelism > 255 {
+		return nil, fmt.Errorf("HORMOZ_ARGON_PARALLELISM must be between 1 and 255")
 	}
 	return c, nil
 }
@@ -255,6 +288,25 @@ func hasHighEntropy(s string) bool {
 	}
 	// Require at least 20 unique characters for 32-char string
 	return len(unique) >= 20
+}
+
+// validateKeyringSalt accepts standard and raw (unpadded) base64 and requires
+// at least 16 bytes of decoded salt.
+func validateKeyringSalt(v string) error {
+	if v == "" {
+		return fmt.Errorf("HORMOZ_KEYRING_SALT is required (generate one with: openssl rand -base64 16)")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(v)
+		if err != nil {
+			return fmt.Errorf("HORMOZ_KEYRING_SALT must be base64: %w", err)
+		}
+	}
+	if len(decoded) < 16 {
+		return fmt.Errorf("HORMOZ_KEYRING_SALT must decode to at least 16 bytes, got %d", len(decoded))
+	}
+	return nil
 }
 
 func env(k, def string) string {

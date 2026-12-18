@@ -157,8 +157,9 @@ The script `frontend/public/install.sh` joins a server of a customer to the
 authority. It is served by the proxy and fetched with one command:
 
 ```bash
-curl -sS https://109.70.74.40:9443/install.sh | bash -s -- \
-  --domain-or-ip server.example.com --token hsk_...
+curl -sS https://<address-of-your-ca>:9443/install.sh | bash -s -- \
+  --domain-or-ip server.example.com \
+  --ca-url https://<address-of-your-ca>:9443 --token hsk_...
 ```
 
 The script does four things:

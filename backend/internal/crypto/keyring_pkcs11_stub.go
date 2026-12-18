@@ -42,7 +42,7 @@ func decodeEnvelope(sealed string) (map[string]string, error) {
 	return out, nil
 }
 
-func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC", nil }
+func (k *PKCS11Keyring) Algorithm() (string, error) { return "PKCS11-AES-ECB-CBC-HMAC-SHA256", nil }
 func (k *PKCS11Keyring) Close() error               { return nil }
 func (k *PKCS11Keyring) Encrypt(plaintext []byte) ([]byte, []byte, error) {
 	return nil, nil, fmt.Errorf("the PKCS#11 keyring is unavailable in this build")

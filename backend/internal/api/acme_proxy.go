@@ -41,6 +41,8 @@ type acmeProxy struct {
 	eab func(ctx context.Context, provisioner string, body []byte) (string, error)
 	// bind marks the key of a binding as used by an account.
 	bind func(ctx context.Context, kid string)
+	// release unclaims a binding key when the upstream account request fails.
+	release func(ctx context.Context, kid string)
 }
 
 func newACMEProxy(upstream, publicURL string, opts ca.Options) *acmeProxy {
@@ -121,6 +123,12 @@ func (p *acmeProxy) handle(w http.ResponseWriter, r *http.Request) {
 			bindingKey = kid
 		}
 	}
+	bound := false
+	defer func() {
+		if bindingKey != "" && !bound && p.release != nil {
+			p.release(r.Context(), bindingKey)
+		}
+	}()
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
 	if err != nil {
@@ -211,8 +219,11 @@ func (p *acmeProxy) handle(w http.ResponseWriter, r *http.Request) {
 
 	// The key of the binding is used by the account, so the same key
 	// cannot open another one.
-	if bindingKey != "" && resp.StatusCode < 300 && p.bind != nil {
-		p.bind(r.Context(), bindingKey)
+	if bindingKey != "" && resp.StatusCode < 300 {
+		bound = true
+		if p.bind != nil {
+			p.bind(r.Context(), bindingKey)
+		}
 	}
 }
 

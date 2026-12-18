@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -22,13 +23,12 @@ import (
 // is not revoked, and "revoked" with the reason for one that is. The
 // response is signed by the online Intermediate CA.
 func (s *Server) handleOCSP(w http.ResponseWriter, r *http.Request) {
-	body := make([]byte, 8192)
-	n, err := r.Body.Read(body)
-	if err != nil && n == 0 {
-		writeError(w, http.StatusBadRequest, "invalid_request", "the OCSP request body is empty")
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8192))
+	if err != nil || len(body) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "the OCSP request body is empty or unreadable")
 		return
 	}
-	der, err := s.buildOCSPResponse(r.Context(), body[:n])
+	der, err := s.buildOCSPResponse(r.Context(), body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -48,7 +48,7 @@ func (s *Server) buildOCSPResponse(ctx context.Context, requestDER []byte) ([]by
 	if req == nil || req.SerialNumber == nil {
 		return nil, fmt.Errorf("the OCSP request has no serial number")
 	}
-	serialHex := fmt.Sprintf("%x", req.SerialNumber.Bytes())
+	serialHex := fmt.Sprintf("%x", req.SerialNumber)
 
 	cert, err := s.store.GetCertificateBySerial(ctx, serialHex)
 	if err != nil {

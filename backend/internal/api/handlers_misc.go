@@ -423,9 +423,12 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var expires *time.Time
 	if req.Expires != nil && *req.Expires != "" {
-		if t, err := time.Parse(time.RFC3339, *req.Expires); err == nil {
-			expires = &t
+		t, err := time.Parse(time.RFC3339, *req.Expires)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_expires", "expires_at must be a valid RFC3339 timestamp")
+			return
 		}
+		expires = &t
 	}
 	if err := s.store.StoreAPIKey(r.Context(), p.UserID, req.Name, phcString, prefix, scopes, expires); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the API key")

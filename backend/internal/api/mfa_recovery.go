@@ -123,7 +123,7 @@ func (s *Server) handleMFARecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.ClaimMFAChallengeForSession(r.Context(), tokenHash, sessionID, u.ID,
-		clientIP(r), r.UserAgent(), exp); err != nil {
+		s.clientIP(r), r.UserAgent(), exp); err != nil {
 		s.auditEvent(r, &Principal{UserID: u.ID, Username: u.Username}, "auth.login", "user", "",
 			"failure", map[string]any{"reason": "challenge_claimed", "mfa": true})
 		writeError(w, http.StatusUnauthorized, "invalid_challenge", "the challenge is unknown, expired or already used")

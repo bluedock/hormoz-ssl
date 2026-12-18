@@ -153,7 +153,7 @@ sealed with the keyring before they reach the database.
 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Pin a version
-VERSION=v1.2.1 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
+VERSION=v1.2.2 curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
 
 # Custom install directory
 INSTALL_DIR="$HOME/.local/bin" curl -fsSL https://raw.githubusercontent.com/bluedock/hormoz-ssl/main/install-universal.sh | bash
@@ -303,7 +303,7 @@ All settings are environment variables, optionally loaded from `.env`.
 |---|---|---|
 | `HORMOZ_JWT_SECRET` | *(required)* | ≥32 chars, high entropy (`openssl rand -base64 48`). |
 | `HORMOZ_KEYRING_SECRET` | *(required)* | ≥32 chars; seals stored secrets. Must remain stable. |
-| `HORMOZ_KEYRING_SALT` | auto | Base64 salt for Argon2id; persisted to `keyring.salt` if unset. |
+| `HORMOZ_KEYRING_SALT` | *(required)* | Base64 (raw or padded) of ≥16 bytes for Argon2id. Must never change once set. |
 | `HORMOZ_SESSION_TTL` | `12h` | Session lifetime. |
 | `HORMOZ_MAX_SESSIONS_PER_USER` | `10` | Oldest session revoked beyond this. |
 | `HORMOZ_MAX_LOGIN_TRIES` | `5` | Failed logins before lockout. |
@@ -560,10 +560,12 @@ principals. The CA public key is at `GET /api/v1/ssh/ca-key`. An optional
 
 Stored secrets (ACME account keys, sealed private keys, TOTP secrets) are sealed
 with AES-256-GCM. The key is derived from `HORMOZ_KEYRING_SECRET` with Argon2id
-and a persistent salt (`HORMOZ_KEYRING_SALT` or `keyring.salt`).
+and the required salt `HORMOZ_KEYRING_SALT` (base64 of ≥16 bytes).
 
 - Keep `HORMOZ_KEYRING_SECRET` stable across restarts; changing it makes old
   sealed values unrecoverable.
+- Keep `HORMOZ_KEYRING_SALT` stable for the same reason: the platform refuses
+  to start without it instead of generating a new one.
 - Use `hz-admin seal` / `hz-unseal` for operational recovery; `hz-unseal -`
   reads the envelope from stdin so it never appears in the process list.
 - **PKCS#11:** build with `CGO_ENABLED=1` and configure the token. The
@@ -649,7 +651,7 @@ Hardening checklist:
 1. Rotate the bootstrap password after first login.
 2. Use HTTPS everywhere (`HORMOZ_COOKIE_SECURE=true`, HSTS at the edge).
 3. Keep the Root CA offline; only the intermediate is online.
-4. Store `.env`, `CREDENTIALS.txt`, `keyring.salt` and backups with mode `0600`.
+4. Store `.env`, `CREDENTIALS.txt` and backups with mode `0600`.
 5. Restrict Grafana/Prometheus to localhost or the internal network.
 6. Pin the CA fingerprint for clients; do not use `--insecure`.
 7. Back up the database and CA keys, and rehearse a restore.

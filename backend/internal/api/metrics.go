@@ -33,7 +33,9 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	up := 1
-	if dir, err := s.ca.Health(ctx); err != nil || !dir["healthy"].(bool) {
+	if dir, err := s.ca.Health(ctx); err != nil {
+		up = 0
+	} else if healthy, ok := dir["healthy"].(bool); !ok || !healthy {
 		up = 0
 	}
 
@@ -91,7 +93,7 @@ func (s *Server) metricsAllowed(r *http.Request) bool {
 		presented := strings.TrimPrefix(header, "Bearer ")
 		return subtle.ConstantTimeCompare([]byte(presented), []byte(s.cfg.MetricsToken)) == 1
 	}
-	ip := net.ParseIP(clientIP(r))
+	ip := net.ParseIP(s.clientIP(r))
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 

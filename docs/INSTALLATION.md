@@ -318,9 +318,9 @@ snippet:
 	import common
 }
 
-{$HORMOZ_PUBLIC_IP:109.70.74.40} {
-	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.crt \
-	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.key
+{$HORMOZ_PUBLIC_IP} {
+	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.crt \
+	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.key
 	import common
 }
 ```

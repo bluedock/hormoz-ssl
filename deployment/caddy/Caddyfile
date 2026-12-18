@@ -97,9 +97,9 @@
 
 # The proxy also answers on its own address, so a client that reaches it by
 # the address gets a certificate that matches, instead of a warning.
-{$HORMOZ_PUBLIC_IP:109.70.74.40} {
-	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.crt \
-	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.key {
+{$HORMOZ_PUBLIC_IP} {
+	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.crt \
+	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.key {
 		protocols tls1.3
 		curves x25519mlkem768 x25519
 	}
@@ -114,8 +114,8 @@
 # error. The certificate of the address is served, which the CA issued with
 # the address as a subject alternative name.
 :443 {
-	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.crt \
-	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP:109.70.74.40}.key {
+	tls /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.crt \
+	    /etc/caddy/certs/{$HORMOZ_PUBLIC_IP}.key {
 		protocols tls1.3
 		curves x25519mlkem768 x25519
 	}

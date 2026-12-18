@@ -148,18 +148,9 @@ func (s *Sender) send(ctx context.Context, auth smtp.Auth, from string, to []str
 		return fmt.Errorf("could not set the mail deadline: %w", err)
 	}
 
-	client, err := smtp.NewClient(conn, host)
-	if err != nil {
-		return fmt.Errorf("could not create the mail client: %w", err)
-	}
-	defer func() { _ = client.Close() }()
-
 	tlsConfig := s.cfg.TLSConfig()
-	if s.cfg.StartTLS && !s.cfg.TLS {
-		if err := client.StartTLS(tlsConfig); err != nil {
-			return fmt.Errorf("could not start TLS: %w", err)
-		}
-	} else if s.cfg.TLS {
+	var client *smtp.Client
+	if s.cfg.TLS {
 		// Implicit TLS: wrap the socket before the SMTP greeting.
 		tlsConn := tls.Client(conn, tlsConfig)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
@@ -169,9 +160,23 @@ func (s *Sender) send(ctx context.Context, auth smtp.Auth, from string, to []str
 		if err != nil {
 			return fmt.Errorf("could not create the mail client over TLS: %w", err)
 		}
+		closed = true
 		defer func() { _ = client.Close() }()
-	} else if !allowsPlaintext(s.cfg) {
-		return fmt.Errorf("the mail server requires TLS")
+	} else {
+		client, err = smtp.NewClient(conn, host)
+		if err != nil {
+			return fmt.Errorf("could not create the mail client: %w", err)
+		}
+		closed = true
+		defer func() { _ = client.Close() }()
+
+		if s.cfg.StartTLS {
+			if err := client.StartTLS(tlsConfig); err != nil {
+				return fmt.Errorf("could not start TLS: %w", err)
+			}
+		} else if !allowsPlaintext(s.cfg) {
+			return fmt.Errorf("the mail server requires TLS")
+		}
 	}
 
 	if err := ctx.Err(); err != nil {

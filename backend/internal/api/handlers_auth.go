@@ -138,7 +138,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Create session record - login must not succeed if session cannot be persisted
-	if err := s.store.CreateSession(r.Context(), sessionID, user.ID, clientIP(r), r.UserAgent(), exp); err != nil {
+	if err := s.store.CreateSession(r.Context(), sessionID, user.ID, s.clientIP(r), r.UserAgent(), exp); err != nil {
 		s.auditEvent(r, &Principal{UserID: user.ID, Username: user.Username}, "auth.login", "user", "", "failure", map[string]any{"reason": "session_create_failed"})
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create session")
 		return

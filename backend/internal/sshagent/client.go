@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -21,14 +22,16 @@ import (
 type Client struct {
 	// URL is the address of the agent. It sits on the internal network of
 	// the stack and is never published.
-	URL  string
-	HTTP *http.Client
+	URL   string
+	Token string
+	HTTP  *http.Client
 }
 
 // New builds a client with a bounded timeout.
 func New(url string) *Client {
 	return &Client{
-		URL: strings.TrimRight(url, "/"),
+		URL:   strings.TrimRight(url, "/"),
+		Token: os.Getenv("HORMOZ_SSH_AGENT_TOKEN"),
 		HTTP: &http.Client{
 			Timeout: 60 * time.Second,
 		},
@@ -68,6 +71,9 @@ func (c *Client) Sign(ctx context.Context, req SignRequest) (*SignResponse, erro
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
@@ -103,6 +109,9 @@ func (c *Client) CAKey(ctx context.Context) (string, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/ca-key", nil)
 	if err != nil {
 		return "", err
+	}
+	if c.Token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {

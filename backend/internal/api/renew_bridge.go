@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
+	"log/slog"
 
 	"github.com/hormoz-ssl/backend/internal/ca"
 	"github.com/hormoz-ssl/backend/internal/store"
@@ -42,7 +44,7 @@ func (s *Server) RenewCertificate(ctx context.Context, c store.Certificate, owne
 	if err != nil {
 		return err
 	}
-	if err := s.solveHTTP01(ctx, acc, orderURL, names); err != nil {
+	if err := s.solveChallenges(ctx, acc, orderURL, names); err != nil {
 		return err
 	}
 	key, err := newLeafKey()
@@ -88,9 +90,18 @@ func (s *Server) RenewCertificate(ctx context.Context, c store.Certificate, owne
 		Source:             "acme", DomainID: c.DomainID, ACMEAccountID: &accountID,
 		Status: "active", AutoRenew: c.AutoRenew,
 	}
-	if _, err := s.store.SaveCertificate(ctx, rec); err != nil {
+	saved, err := s.store.SaveCertificate(ctx, rec)
+	if err != nil {
 		return err
 	}
+	if block, _ := pem.Decode([]byte(certPEM)); block != nil {
+		if err := s.appendTransparency(ctx, saved.SerialHex,
+			newCert.Subject.String(), newCert.Issuer.String(),
+			newCert.NotBefore, newCert.NotAfter, block.Bytes); err != nil {
+			slog.Warn("could not record renewed certificate in transparency log", "error", err)
+		}
+	}
+	s.storeLeafKey(ctx, saved.ID, key)
 	_ = s.store.RevokeCertificate(ctx, c.ID, ownerID, 4, "superseded by renewal", "system")
 	return nil
 }

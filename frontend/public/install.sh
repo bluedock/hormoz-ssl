@@ -2,8 +2,9 @@
 #
 # The onboarding script of the Hormoz SSL certificate authority.
 #
-#   curl -sS https://109.70.74.40:9443/install.sh | bash -s -- \
-#        --domain-or-ip server.example.com --token <the api key>
+#   curl -sS https://<address-of-your-ca>:9443/install.sh | bash -s -- \
+#        --domain-or-ip server.example.com \
+#        --ca-url https://<address-of-your-ca>:9443 --token <the api key>
 #
 # The script does four things on the server of the customer:
 #
@@ -26,8 +27,8 @@
 #   --token <token>         the api key of the customer. The key is read
 #                           from the environment as HORMOZ_TOKEN when the
 #                           option is not given.
-#   --ca-url <url>          the address of the authority. The default is the
-#                           public one.
+#   --ca-url <url>          the address of the authority. Required, unless it
+#                           is set as HORMOZ_CA_URL in the environment.
 #   --email <address>       the address of the customer, for the account of
 #                           the ACME client.
 #   --output <directory>    where the certificate and the key go. The
@@ -42,7 +43,7 @@
 #
 set -euo pipefail
 
-CA_URL="${HORMOZ_CA_URL:-https://109.70.74.40:9443}"
+CA_URL="${HORMOZ_CA_URL:-}"
 DOMAIN_OR_IP=""
 TOKEN="${HORMOZ_TOKEN:-}"
 EMAIL="${HORMOZ_EMAIL:-}"
@@ -88,6 +89,7 @@ need_root() {
 # them before use so that a crafted argument or environment variable cannot
 # become shell code or delete an arbitrary directory.
 validate_inputs() {
+  [ -n "$CA_URL" ] || fail "the address of the authority is required: pass --ca-url or set HORMOZ_CA_URL"
   case "$CA_URL" in
     https://*) ;;
     *) fail "HORMOZ_CA_URL must use https" ;;

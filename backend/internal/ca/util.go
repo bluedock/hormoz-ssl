@@ -47,12 +47,12 @@ func ValidateDomainName(name string, allowWildcard, allowIP bool) (string, error
 	if len(labels) < 2 {
 		return "", errInvalid("domain must have at least two labels")
 	}
-	for _, l := range labels {
+	for i, l := range labels {
 		if l == "" {
 			return "", errInvalid("domain contains an empty label")
 		}
 		if l == "*" {
-			if !wildcard {
+			if !wildcard || i != 0 {
 				return "", errInvalid("wildcard label is only allowed as the leftmost label")
 			}
 			continue

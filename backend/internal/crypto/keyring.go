@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -54,32 +53,6 @@ func deriveKeyringKey(secret string, salt []byte) [32]byte {
 	var key [32]byte
 	copy(key[:], argon2.IDKey([]byte(secret), salt, 4, 256*1024, 1, 32))
 	return key
-}
-
-// NewKeyringFromEnv reads the secret and salt from the environment.
-// If HORMOZ_KEYRING_SALT is unset, a random 16-byte salt is generated.
-// The salt should be persisted (e.g. in .env) so that sealed values remain
-// decryptable across restarts.
-func NewKeyringFromEnv() (*Keyring, error) {
-	secret := os.Getenv("HORMOZ_KEYRING_SECRET")
-	if secret == "" {
-		return nil, errors.New("HORMOZ_KEYRING_SECRET is not set")
-	}
-	saltB64 := os.Getenv("HORMOZ_KEYRING_SALT")
-	var salt []byte
-	if saltB64 != "" {
-		var err error
-		salt, err = base64.RawStdEncoding.DecodeString(saltB64)
-		if err != nil {
-			return nil, fmt.Errorf("invalid HORMOZ_KEYRING_SALT: %w", err)
-		}
-	} else {
-		salt = make([]byte, 16)
-		if _, err := rand.Read(salt); err != nil {
-			return nil, err
-		}
-	}
-	return NewKeyring(secret, salt)
 }
 
 // Encrypt seals a private key with a fresh random nonce.

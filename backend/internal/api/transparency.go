@@ -120,14 +120,17 @@ func normalizeSerial(serial string) string {
 // that a removal would break.
 func (s *Server) appendTransparency(ctx context.Context, serial, subject, issuer string,
 	notBefore, notAfter time.Time, leafDER []byte) error {
-	entries, err := s.store.ListTransparencyEntries(ctx, 1000)
+	s.transparencyMu.Lock()
+	defer s.transparencyMu.Unlock()
+
+	latest, err := s.store.LatestTransparencyEntry(ctx)
 	if err != nil {
 		return err
 	}
 
 	previous := ""
-	if len(entries) > 0 {
-		previous = entries[len(entries)-1].EntryHash
+	if latest != nil {
+		previous = latest.EntryHash
 	}
 
 	leafHash := sha256.Sum256(leafDER)

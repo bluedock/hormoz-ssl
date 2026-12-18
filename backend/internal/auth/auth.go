@@ -213,6 +213,9 @@ func HashPasswordDefault(password string) (string, error) {
 // HashPasswordFromConfig creates a password hash using the config's Argon2 parameters.
 // Takes the Argon2 parameters directly to avoid config package dependency.
 func HashPasswordFromConfig(password string, policy PasswordPolicy, memory, iterations, parallelism int) (string, error) {
+	if memory < 16384 || memory > 1048576 || iterations < 1 || iterations > 100 || parallelism < 1 || parallelism > 255 {
+		return "", fmt.Errorf("argon2 parameters out of safe bounds")
+	}
 	params := Argon2Params{
 		Memory:      uint32(memory),
 		Iterations:  uint32(iterations),
@@ -252,11 +255,10 @@ func VerifyPassword(password, encoded string) (bool, error) {
 // verification time. Used for unknown users to prevent timing-based
 // user enumeration.
 func DummyVerify(password string) {
-	// Use default Argon2id parameters (same as GenerateAPIKey)
+	p := DefaultArgon2Params()
 	salt := make([]byte, 16)
-	// Use a fixed salt for dummy verification
 	copy(salt, []byte("hormoz-ssl-dummy-salt-12"))
-	_ = argon2.IDKey([]byte(password), salt, 3, 64*1024, 1, 32)
+	_ = argon2.IDKey([]byte(password), salt, p.Iterations, p.Memory, p.Parallelism, p.KeyLength)
 }
 
 // verificationSemaphore limits concurrent password/API key verifications
@@ -416,7 +418,10 @@ func NewTokenIssuerWithPrevious(secret, previous string, ttl time.Duration) *Tok
 }
 
 func (t *TokenIssuer) Issue(userID int, username, role string) (string, string, time.Time, error) {
-	sessionID, _ := RandomToken(16)
+	sessionID, err := RandomToken(16)
+	if err != nil {
+		return "", "", time.Time{}, fmt.Errorf("generate session id: %w", err)
+	}
 	exp := time.Now().Add(t.ttl)
 	claims := jwt.MapClaims{
 		"sub":  fmt.Sprintf("%d", userID),

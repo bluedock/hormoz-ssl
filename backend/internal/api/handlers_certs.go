@@ -78,6 +78,10 @@ func (s *Server) handleIssueCertificate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_account", "ACME account not found")
 		return
 	}
+	if !p.HasPermission("*") && (acct.OwnerID == nil || *acct.OwnerID != p.UserID) {
+		writeError(w, http.StatusForbidden, "forbidden", "you do not own that ACME account")
+		return
+	}
 	// An account is a private signing credential. A caller may only use
 	// accounts they own; otherwise one user could borrow the admin's
 	// account and attribute issuance to it.
@@ -428,6 +432,10 @@ func (s *Server) handleRenewCertificate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid_account", "ACME account not found")
 		return
 	}
+	if !p.HasPermission("*") && (acct.OwnerID == nil || *acct.OwnerID != p.UserID) {
+		writeError(w, http.StatusForbidden, "forbidden", "you do not own that ACME account")
+		return
+	}
 	signer, err := s.signerFromJWK(jwk)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not restore the ACME account key")
@@ -445,7 +453,7 @@ func (s *Server) handleRenewCertificate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	order, _ := s.store.SaveOrder(r.Context(), orderURL, &accountID, "pending", names)
-	if err := s.solveHTTP01(r.Context(), acc, orderURL, names); err != nil {
+	if err := s.solveChallenges(r.Context(), acc, orderURL, names); err != nil {
 		writeError(w, http.StatusBadGateway, "validation_failed", err.Error())
 		return
 	}
@@ -502,14 +510,23 @@ func (s *Server) handleRenewCertificate(w http.ResponseWriter, r *http.Request) 
 		Source:             "acme",
 		DomainID:           c.DomainID,
 		ACMEAccountID:      &accountID,
-		ACMEOrderID:        &order.ID,
 		Status:             "active",
 		AutoRenew:          c.AutoRenew,
+	}
+	if order != nil {
+		rec.ACMEOrderID = &order.ID
 	}
 	saved, err := s.store.SaveCertificate(r.Context(), rec)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not persist the renewed certificate")
 		return
+	}
+	if block, _ := pem.Decode([]byte(certPEM)); block != nil {
+		if err := s.appendTransparency(r.Context(), saved.SerialHex,
+			newCert.Subject.String(), newCert.Issuer.String(),
+			newCert.NotBefore, newCert.NotAfter, block.Bytes); err != nil {
+			slog.Warn("could not record renewed certificate in transparency log", "error", err)
+		}
 	}
 	s.storeLeafKey(r.Context(), saved.ID, key)
 	_ = s.store.RevokeCertificate(r.Context(), c.ID, p.UserID, 4, "superseded by renewal", "system")

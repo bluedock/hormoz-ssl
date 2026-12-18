@@ -11,6 +11,8 @@ func TestValidateDomainNameIsStrict(t *testing.T) {
 		"bad-.example.com",
 		"example.123",
 		"foo.*.example.com",
+		"*.foo.*.example.com",
+		"*.*.example.com",
 		"a b.example.com",
 		"user@example.com",
 		"example.com/path",

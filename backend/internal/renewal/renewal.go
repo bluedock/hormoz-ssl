@@ -58,6 +58,11 @@ func New(st *store.Store, au *audit.Recorder, renew func(context.Context, store.
 
 // Run renews every certificate that is due.
 func (e *Engine) Run(ctx context.Context, ownerID int) (*Result, error) {
+	if e.run > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, e.run)
+		defer cancel()
+	}
 	res := &Result{StartedAt: time.Now().UTC()}
 	due, err := e.store.DueForRenewal(ctx)
 	if err != nil {
@@ -65,7 +70,16 @@ func (e *Engine) Run(ctx context.Context, ownerID int) (*Result, error) {
 	}
 	res.Checked = len(due)
 	for _, c := range due {
-		if err := e.renew(ctx, c, ownerID); err != nil {
+		certCtx := ctx
+		var cancelCert context.CancelFunc
+		if e.perCertificate > 0 {
+			certCtx, cancelCert = context.WithTimeout(ctx, e.perCertificate)
+		}
+		err := e.renew(certCtx, c, ownerID)
+		if cancelCert != nil {
+			cancelCert()
+		}
+		if err != nil {
 			res.Failed++
 			res.Details = append(res.Details, c.CommonName+": "+err.Error())
 			slog.Warn("renewal failed", "certificate", c.CommonName, "error", err)
