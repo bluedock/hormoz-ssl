@@ -37,7 +37,7 @@ PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-}"
 
 if [ -z "$PASSPHRASE" ]; then
   if [ -n "$PASSPHRASE_FILE" ] && [ -f "$PASSPHRASE_FILE" ]; then
-    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
+    PASSPHRASE="$(tr -d '\n' 2>/dev/null < "$PASSPHRASE_FILE" || true)"
   elif [ -n "$PASSPHRASE_FILE" ]; then
     echo "error: passphrase file not found: $PASSPHRASE_FILE" >&2
     exit 2
@@ -109,8 +109,9 @@ docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d postgres \
   -c "CREATE DATABASE \"$SCRATCH\";" >/dev/null
 
 echo "==> restoring the database dump into $SCRATCH"
-cat "$WORK/extracted/database.dump" | docker compose exec -T postgres \
-  pg_restore -U "${POSTGRES_USER:-hormoz}" -d "$SCRATCH" --no-owner --no-privileges --exit-on-error
+docker compose exec -T postgres \
+  pg_restore -U "${POSTGRES_USER:-hormoz}" -d "$SCRATCH" --no-owner --no-privileges --exit-on-error \
+  < "$WORK/extracted/database.dump"
 
 echo "==> verifying the restored data"
 TABLES="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-hormoz}" -d "$SCRATCH" \

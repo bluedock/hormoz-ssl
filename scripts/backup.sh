@@ -55,7 +55,7 @@ PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-}"
 
 if [ -z "$PASSPHRASE" ]; then
   if [ -n "$PASSPHRASE_FILE" ] && [ -f "$PASSPHRASE_FILE" ]; then
-    PASSPHRASE="$(cat "$PASSPHRASE_FILE" 2>/dev/null | tr -d '\n')"
+    PASSPHRASE="$(tr -d '\n' 2>/dev/null < "$PASSPHRASE_FILE" || true)"
     echo "==> using passphrase from $PASSPHRASE_FILE"
   elif [ -n "$PASSPHRASE_FILE" ]; then
     echo "error: passphrase file not found: $PASSPHRASE_FILE" >&2
