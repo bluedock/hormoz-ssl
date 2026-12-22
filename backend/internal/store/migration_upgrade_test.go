@@ -50,7 +50,7 @@ func applyOriginalMigrations(t *testing.T, s *Store, before string) {
 // schemaTables are the tables of the schema.
 var schemaTables = []string{
 	"audit_events", "sessions", "api_keys", "password_reset_tokens",
-	"mfa_challenges", "mfa_enrollment_tokens", "mfa_recovery_codes",
+	"mfa_challenges", "mfa_enrollment_tokens", "mfa_recovery_codes", "mfa_recovery_hmac_keys",
 	"revocations", "certificates",
 	"acme_challenges", "acme_authorizations", "acme_orders", "acme_accounts",
 	"issued_keys", "eab_keys", "domains", "system_config", "users", "roles",
@@ -58,10 +58,21 @@ var schemaTables = []string{
 }
 
 // dropSchema empties the database, so a test can build the schema from
-// scratch.
+// scratch. PostgreSQL drops the whole schema in one CASCADE statement:
+// tables reference each other (issued_keys -> certificates), so dropping in
+// list order fails halfway and leaves a schema Migrate() will not rebuild.
 func dropSchema(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := context.Background()
+	if s.driver != sqliteDriver {
+		if _, err := s.DB.ExecContext(ctx, "DROP SCHEMA public CASCADE"); err != nil {
+			t.Fatalf("drop schema: %v", err)
+		}
+		if _, err := s.DB.ExecContext(ctx, "CREATE SCHEMA public"); err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+		return
+	}
 	for _, table := range schemaTables {
 		if _, err := s.DB.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
 			t.Fatalf("drop %s: %v", table, err)
